@@ -1,0 +1,25 @@
+seed: 42
+simulation:
+  start_date: 2026-01-01
+  n_days: 30
+  n_accounts: 500
+reporting_threshold: 200000
+persona_mix:
+  salaried_worker: 0.55
+  small_merchant: 0.15
+  casual_user: 0.25
+  dormant_mule: 0.05
+scenarios:
+  structuring:
+    count: 5
+    min_txns: 3
+    max_txns: 8
+    amount_band: [0.80, 0.99]
+    window_hours: 24
+corruption:
+  protect_scenarios: true
+  rates:
+    null_fields: 0.002
+    duplicate_txn: 0.001
+output:
+  dir: data/raw
