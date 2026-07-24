@@ -1,4 +1,5 @@
 """Minimal name -> class registry so YAML config selects strategies by name."""
+
 from __future__ import annotations
 
 

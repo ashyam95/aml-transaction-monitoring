@@ -1,4 +1,5 @@
 """Load and validate the datagen YAML config into typed objects."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -72,9 +73,7 @@ def config_from_dict(raw: dict) -> DatagenConfig:
     customers = raw.get("customers") or {}
     apc = {int(k): float(v) for k, v in (customers.get("accounts_per_customer") or {1: 1.0}).items()}
     if any(k < 1 for k in apc) or abs(sum(apc.values()) - 1.0) > 1e-6:
-        raise ConfigError(
-            f"accounts_per_customer must have keys >= 1 and sum to 1.0, got {apc}"
-        )
+        raise ConfigError(f"accounts_per_customer must have keys >= 1 and sum to 1.0, got {apc}")
 
     return DatagenConfig(
         seed=int(raw["seed"]),

@@ -16,6 +16,7 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - run: ruff check .
+      - run: ruff format --check .
       - run: make test
       - name: datagen smoke run
         run: PYTHONPATH=src python -m datagen config/datagen.yaml

@@ -1,4 +1,5 @@
 """The pipeline orchestrator: accounts -> background -> scenarios -> ledger -> corruption."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -70,7 +71,9 @@ class Simulator:
             for account in accounts:
                 rng = rngf.stream(f"background:{account.account_id}:{day.isoformat()}")
                 txns.extend(
-                    personas[account.persona].daily_transactions(account, day, others[account.account_id], rng)
+                    personas[account.persona].daily_transactions(
+                        account, day, others[account.account_id], rng
+                    )
                 )
 
         labels: list[GroundTruthLabel] = []
@@ -89,9 +92,7 @@ class Simulator:
 
         txns = Ledger(accounts).stamp(txns)
 
-        protected = (
-            {tid for label in labels for tid in label.txn_ids} if config.protect_scenarios else set()
-        )
+        protected = {tid for label in labels for tid in label.txn_ids} if config.protect_scenarios else set()
         corruptions: list[CorruptionRecord] = []
         for name, rate in config.corruption_rates.items():
             strategy = CORRUPTIONS.create(name)

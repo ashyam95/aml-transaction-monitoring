@@ -1,4 +1,5 @@
 """Account population — thin wrapper kept for API stability; see customers.py."""
+
 from __future__ import annotations
 
 from datagen.config import DatagenConfig

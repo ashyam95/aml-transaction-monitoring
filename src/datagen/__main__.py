@@ -1,4 +1,5 @@
 """CLI entry point: python -m datagen [config_path]"""
+
 import sys
 
 from datagen.config import load_config

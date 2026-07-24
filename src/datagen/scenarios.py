@@ -1,4 +1,5 @@
 """Scenario strategies: scripted AML typologies injected over background traffic."""
+
 from __future__ import annotations
 
 from abc import ABC, abstractmethod

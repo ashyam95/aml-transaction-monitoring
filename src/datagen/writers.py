@@ -1,4 +1,5 @@
 """Write simulation output: daily batch CSVs plus the sealed ground-truth answer key."""
+
 from __future__ import annotations
 
 import json

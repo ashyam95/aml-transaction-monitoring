@@ -1,4 +1,5 @@
 """Persona strategies: how each kind of account behaves day to day."""
+
 from __future__ import annotations
 
 from abc import ABC, abstractmethod

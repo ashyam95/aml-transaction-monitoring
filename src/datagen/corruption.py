@@ -1,4 +1,5 @@
 """Corruption strategies: deliberate, logged data damage mimicking extract failures."""
+
 from __future__ import annotations
 
 import copy

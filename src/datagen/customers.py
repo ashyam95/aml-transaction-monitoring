@@ -6,6 +6,7 @@ draws. Date fields (DOB, KYC date) are computed from numpy streams instead of
 Faker's date helpers — those are relative to "today" and would break
 same-seed reproducibility across run dates.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass

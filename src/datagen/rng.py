@@ -4,6 +4,7 @@ Every component receives its stream by name (e.g. "background:ACC123:2026-01-05"
 so adding or reordering components never shifts anyone else's random draws —
 the property that makes byte-identical regeneration possible.
 """
+
 from __future__ import annotations
 
 import hashlib

@@ -9,6 +9,7 @@ test:
 
 lint:
 	ruff check --fix .
+	ruff format .
 
 datagen:
 	python -m datagen config/datagen.yaml
