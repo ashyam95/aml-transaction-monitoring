@@ -1,4 +1,4 @@
-.PHONY: setup test lint datagen
+.PHONY: setup test lint datagen pipeline
 
 # Use the project venv when it exists (see requirements.txt for why a venv
 # is required locally); CI installs into the runner's Python directly.
@@ -20,3 +20,9 @@ lint:
 
 datagen:
 	PYTHONPATH=src $(PYTHON) -m datagen config/datagen.yaml
+
+# Ephemeral salt per invocation unless AML_MASKING_SALT is set in the
+# environment (set a stable one to compare masked values across runs).
+pipeline:
+	PYTHONPATH=src AML_MASKING_SALT=$${AML_MASKING_SALT:-$$($(PYTHON) -c "import secrets; print(secrets.token_hex(32))")} \
+		$(PYTHON) -m pipeline data/raw data/lake

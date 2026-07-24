@@ -53,10 +53,16 @@ target uses it automatically — you never need to activate it (but
 ## Run
 
 ```bash
-make test       # full test suite (~80s: datagen + Spark pipeline tests)
+make test       # full test suite (datagen + Spark pipeline tests, ~3 min)
 make datagen    # generate the synthetic dataset into data/raw/
+make pipeline   # Bronze + Silver over data/raw -> Delta tables in data/lake/
 make lint       # ruff: fix lint + imports, then format
 ```
+
+`make pipeline` prints a run summary (rows ingested, Silver vs quarantine
+split with failure reasons, zero-loss check) and writes a per-run event log
+to `data/lake/events.jsonl`. PII masking uses an ephemeral salt per
+invocation unless `AML_MASKING_SALT` is set in the environment.
 
 `make datagen` writes:
 
