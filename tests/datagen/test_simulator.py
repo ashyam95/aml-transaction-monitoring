@@ -12,11 +12,10 @@ def result(small_config_module):
 
 @pytest.fixture(scope="module")
 def small_config_module():
-    from conftest import small_config_dict
-
     from datagen.config import config_from_dict
+    from datagen.profiles import dev_profile
 
-    return config_from_dict(small_config_dict())
+    return config_from_dict(dev_profile())
 
 
 def test_schema_is_exactly_the_bronze_contract(result):

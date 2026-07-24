@@ -14,9 +14,13 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
       - run: pip install -r requirements.txt
       - run: ruff check .
       - run: ruff format --check .
-      - run: make test
+      - run: make test PYTHON=python
       - name: datagen smoke run
         run: PYTHONPATH=src python -m datagen config/datagen.yaml

@@ -1,0 +1,19 @@
+{
+  "description": "Neutral contract between the data generator and the pipeline. Bronze enforces column names and order exactly; declared types are applied in Silver, where cast failures route to quarantine.",
+  "columns": [
+    {"name": "txn_id", "type": "string", "nullable": false},
+    {"name": "event_ts", "type": "timestamp", "nullable": false},
+    {"name": "txn_type", "type": "string", "nullable": false},
+    {"name": "amount", "type": "double", "nullable": false},
+    {"name": "orig_account", "type": "string", "nullable": true},
+    {"name": "dest_account", "type": "string", "nullable": true},
+    {"name": "orig_name", "type": "string", "nullable": true},
+    {"name": "dest_name", "type": "string", "nullable": true},
+    {"name": "orig_balance_before", "type": "double", "nullable": true},
+    {"name": "orig_balance_after", "type": "double", "nullable": true},
+    {"name": "dest_balance_before", "type": "double", "nullable": true},
+    {"name": "dest_balance_after", "type": "double", "nullable": true},
+    {"name": "channel", "type": "string", "nullable": false},
+    {"name": "currency", "type": "string", "nullable": false}
+  ]
+}

@@ -15,16 +15,28 @@ milestone updates this file in the same PR — docs move with code.
 - [x] Daily batch writer + dimension tables + ground-truth answer key
 - [x] CI (ruff lint/format + pytest + datagen smoke run), pre-commit hooks
 
-## Phase 1 — Core pipeline (PySpark + Delta)
+## Phase 1 — Core pipeline (PySpark + Delta) — design: `docs/pipeline_design.md`
 
-- [ ] Bronze ingest: batch loader, audit columns (`batch_id`, `source_file`, `ingested_at`), schema enforcement
-- [ ] Quality gates between layers (hard-fail vs soft-warn checks)
-- [ ] Quarantine: rejected records with `failure_reason` — every corruption type caught by its matching check
-- [ ] Silver: dedup, type casting, PII masking (salted SHA-256; crypto-grade salt), PII registry
-- [ ] Gold: the four detection rules (R1 structuring, R2 layering, R3 velocity, R4 draining)
-- [ ] Reconciliation: row counts + amount sums tie out Bronze → Silver → Gold + quarantine
-- [ ] Evaluation: rule precision/recall against `ground_truth/labels.csv`; corruption→quarantine tie-out
-- [ ] SAR candidates output table
+**1a. Spark foundation + Bronze**
+- [ ] Spark + Delta test harness (shared session fixture; datagen as fixture factory)
+- [ ] Bronze ingest: audit columns (`batch_id`, `source_file`, `ingested_at`), raw-string fidelity
+- [ ] Schema contract (`config/schemas/bronze_transactions.json`) enforced on both sides
+- [ ] Idempotent re-ingest (partition replace per batch)
+
+**1b. Quality gates + quarantine + Silver**
+- [ ] One named check per corruption type; failing rows → quarantine with `failure_reason`
+- [ ] Silver: type casting (failures quarantined), first-seen dedup on `txn_id`
+- [ ] PII masking (salted SHA-256, crypto-grade salt via env var) + PII registry
+
+**1c. Gold detection rules**
+- [ ] R1 structuring + R3 velocity (windowed aggregations)
+- [ ] R2 layering (account-graph self-join) + R4 draining (lag/lead)
+- [ ] SAR candidates table; thresholds in config; `reporting_threshold` shared via `config/common.yaml` + agreement test
+
+**1d. Reconciliation + evaluation**
+- [ ] Per-batch reconciliation report (row counts + amount sums tie out)
+- [ ] Evaluation harness: per-rule precision/recall vs labels; corruption→quarantine tie-out
+- [ ] Acceptance criteria green in CI: zero loss, perfect quarantine, detection floor
 
 ## Phase 2 — Orchestration & governance
 

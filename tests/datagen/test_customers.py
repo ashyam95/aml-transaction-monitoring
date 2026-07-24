@@ -1,10 +1,10 @@
 from collections import Counter
 
 import pytest
-from conftest import small_config_dict
 
 from datagen.config import ConfigError, config_from_dict
 from datagen.customers import build_population
+from datagen.profiles import dev_profile
 from datagen.rng import RngFactory
 
 
@@ -61,7 +61,7 @@ def test_population_is_deterministic(small_config):
 
 
 def test_missing_customers_section_defaults_to_one_account_each():
-    d = small_config_dict()
+    d = dev_profile()
     del d["customers"]
     config = config_from_dict(d)
     pop = build_population(config, RngFactory(config.seed))
@@ -71,7 +71,7 @@ def test_missing_customers_section_defaults_to_one_account_each():
 
 
 def test_config_rejects_distribution_not_summing_to_one():
-    d = small_config_dict()
+    d = dev_profile()
     d["customers"]["accounts_per_customer"] = {1: 0.5, 2: 0.2}
     with pytest.raises(ConfigError, match="accounts_per_customer"):
         config_from_dict(d)

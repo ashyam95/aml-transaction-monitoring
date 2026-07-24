@@ -6,3 +6,7 @@ pandas>=2.0
 PyYAML>=6.0
 pytest>=8.0
 ruff==0.15.8  # keep in sync with .pre-commit-config.yaml rev
+# Spark needs a JVM (Java 17+). Install into a virtualenv: the Debian system
+# setuptools breaks pyspark's sdist build (install_layout bug).
+pyspark>=3.5,<3.6
+delta-spark==3.3.2
