@@ -62,3 +62,4 @@ milestone updates this file in the same PR — docs move with code.
 - [ ] `datagen.dev.yaml` / `datagen.full.yaml` / `datagen.stress.yaml` profiles
 - [ ] Evaluate upgrade to Spark 4.x + Delta 4.x (raises minimum Java to 17, adds Java 21 support)
 - [ ] Schema contract evolution policy (allowed changes, versioning, deprecation windows)
+- [ ] Batch files should be keyed by processing date, not event_ts — a future_timestamp-corrupted row must stay in its original day's batch (today it teleports into its own far-future batch file)
