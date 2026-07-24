@@ -103,3 +103,8 @@ the right reason, every injected scenario measured for detection.
   ground truth makes assertions exact instead of hand-crafted.
 - **CI** gains a `setup-java` step; the pipeline test suite runs on a small
   generated dataset to keep wall-clock in budget.
+- **Every stage narrates itself.** Each pipeline stage returns a structured
+  stats dict (as `ingest_batch` already does) and, from 1b onward, appends a
+  structured event to a per-run log. This is deliberate groundwork for the
+  Phase 5 simulation UI, which will animate the pipeline from exactly these
+  events — cheap to accrete stage-by-stage, miserable to retrofit.

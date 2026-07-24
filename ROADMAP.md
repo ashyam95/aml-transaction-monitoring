@@ -63,6 +63,24 @@ milestone updates this file in the same PR — docs move with code.
 - [ ] Concepts notes: event-time vs processing-time, watermarks & late data, exactly-once semantics
 - [ ] Stretch: swap file source for Redpanda (Kafka-compatible broker); streaming layering rule as a stream-stream join
 
+## Phase 5 — Simulation UI (north star)
+
+An educational UI where a user composes a scenario — batch or stream,
+CSV or parquet, which typologies and corruptions — presses play, and
+*watches* the pipeline run: batches landing, rows splitting into Silver
+vs quarantine, detections lighting up, then the ground-truth reveal
+(caught vs missed vs false positive), with links to the code behind each
+stage. The backend runs the real pipeline; the registries make every
+option discoverable automatically; determinism makes scenarios shareable
+and replayable by seed.
+
+- [ ] Run API (FastAPI): start run from a composed config, `run_id` isolation, status
+- [ ] Event stream over WebSockets, fed by the per-run event log (groundwork lands from Phase 1b — see pipeline design principles)
+- [ ] Frontend: pipeline visualization, playback speed, batch vs streaming animations
+- [ ] Ground-truth reveal view: detections vs answer key, per-rule precision/recall
+- [ ] "Show the code" links from each visual stage to the source that ran
+- [ ] `make ui` Docker Compose target
+
 ## Backlog (unscheduled)
 
 - [ ] "Bad file day" writer-level corruption (truncated/garbled batch files)
