@@ -1,0 +1,17 @@
+# Data Engineering Concepts — as built in this repo
+
+Short educational notes on the DE concepts this project uses. Each note
+explains the idea, points at the exact code here that embodies it, and
+covers the pitfalls worth knowing (and being asked about in interviews).
+
+**Convention:** a PR that introduces a new concept adds or extends a note
+here, in the same PR — like `ROADMAP.md`, these docs move with the code.
+
+| Note | Concept |
+|---|---|
+| [Medallion architecture](medallion-architecture.md) | Bronze/Silver/Gold layering, raw fidelity, quarantine-don't-drop |
+| [Schema enforcement](schema-enforcement.md) | The three enforcement layers, and how they compare to dbt's `contract` flag |
+| [Storage vs compute vs query engine](storage-compute-query.md) | Why Delta, Spark, and DuckDB are three separate choices |
+| [Idempotency](idempotency.md) | Why re-running a pipeline step must be safe, and how partition replace does it |
+| [Reproducibility & randomness](reproducibility-and-rng.md) | Seeds, independent RNG streams, and statistical vs cryptographic randomness |
+| [Where dbt fits (ETL vs ELT)](where-dbt-fits.md) | Division of labor between Spark and dbt, and why both appear in this stack |

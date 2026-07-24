@@ -1,0 +1,51 @@
+# Schema enforcement — three layers, one contract
+
+"The schema is enforced" can mean at least three different mechanisms. Our
+Bronze ingest (`src/pipeline/bronze.py`) stacks all three, driven by one
+declared contract: `config/schemas/bronze_transactions.json`.
+
+## Layer 1 — the contract gate (application-level)
+
+Before Spark reads anything, `_validate_header` compares the CSV's header
+line against the contract: exact names, **exact order**. Any mismatch raises
+`SchemaViolation` and nothing is written — no partial ingest.
+
+This is the same pattern as dbt's `contract: enforced`, which is also not
+warehouse magic: dbt itself compares the model's compiled columns/types
+against your YAML at build time and fails the build. Declared contract +
+tool-level comparison + hard fail. One deliberate difference: dbt doesn't
+check column *order* (in SQL it's cosmetic), but we do — in a CSV, order is
+load-bearing. A source that swaps two columns would corrupt every row
+silently if you trusted positions.
+
+## Layer 2 — the explicit read schema (Spark-level)
+
+`spark.read.schema(raw_schema)` hands Spark a `StructType` built from the
+contract. This disables schema *inference* — which guesses types from data
+and can guess differently on different days — and dictates the DataFrame's
+shape. After this line the DataFrame cannot carry a surprise column or type.
+
+## Layer 3 — Delta's transaction log (storage-level)
+
+A Delta table's schema lives in its `_delta_log/`, and **every write is
+validated against it** — a mismatched append throws unless you explicitly
+opt into evolution (`mergeSchema`/`overwriteSchema`). Plain parquet
+directories have no such guard: they accept files with divergent schemas
+and the mess surfaces only at read time. This is a core reason Delta beats
+raw parquet for governed data. Even if Layer 1 had a bug, Delta would
+refuse a write that disagrees with the table's logged schema.
+
+## What's deliberately NOT enforced at Bronze
+
+- **Types** (`"type": "double"` etc.) are declared but dormant at Bronze —
+  it stores raw strings. They activate in Silver, where casting failures
+  route to quarantine with a reason. That's *richer* than a build-time
+  contract failure: the bad value is preserved as evidence.
+- **Nullability** — Delta could enforce `NOT NULL` at the door, but a null
+  in a required field is exactly the dirty data we want to catch and
+  quarantine auditable-y in Silver. Rejecting it at write time would
+  destroy the evidence trail.
+
+One line to remember: **structure enforced at the door (fail loud, write
+nothing) · types enforced in Silver (fail soft, quarantine) · Delta's log
+guarding storage throughout.**

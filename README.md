@@ -14,6 +14,11 @@ behavior are *measured*, not assumed. Design docs:
 [data generator](docs/datagen_design.md) ·
 [pipeline](docs/pipeline_design.md) · [roadmap](ROADMAP.md).
 
+**Learning-oriented:** [`docs/concepts/`](docs/concepts/README.md) explains
+the data-engineering concepts this repo embodies — medallion architecture,
+schema enforcement, storage-vs-compute separation, idempotency,
+reproducibility — each grounded in the actual code here.
+
 ---
 
 ## Prerequisites
