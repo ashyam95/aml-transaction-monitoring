@@ -1,0 +1,23 @@
+# PII registry: every sensitive column, where it lives, and what Silver does
+# about it. The masking step reads this file — the registry IS the config,
+# so documentation and behavior cannot drift apart.
+tables:
+  transactions:
+    masked_columns:
+      - column: orig_name
+        output: orig_name_hash
+        strategy: sha256_salted   # salt from AML_MASKING_SALT env var (crypto-grade, never committed)
+      - column: dest_name
+        output: dest_name_hash
+        strategy: sha256_salted
+  accounts:
+    note: >
+      Dimension consumed read-only for referential checks; not yet re-published
+      to Silver. account_number and name are PII and must be masked before any
+      analyst-facing copy exists (Phase 2).
+    sensitive_columns: [account_number, name]
+  customers:
+    note: >
+      KYC dimension, not yet ingested into Silver. Documented ahead of time so
+      the registry stays the single inventory of sensitive data.
+    sensitive_columns: [name, date_of_birth, address, national_id, phone, email]

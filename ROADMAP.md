@@ -17,16 +17,17 @@ milestone updates this file in the same PR — docs move with code.
 
 ## Phase 1 — Core pipeline (PySpark + Delta) — design: `docs/pipeline_design.md`
 
-**1a. Spark foundation + Bronze**
-- [ ] Spark + Delta test harness (shared session fixture; datagen as fixture factory)
-- [ ] Bronze ingest: audit columns (`batch_id`, `source_file`, `ingested_at`), raw-string fidelity
-- [ ] Schema contract (`config/schemas/bronze_transactions.json`) enforced on both sides
-- [ ] Idempotent re-ingest (partition replace per batch)
+**1a. Spark foundation + Bronze** ✅
+- [x] Spark + Delta test harness (shared session fixture; datagen as fixture factory)
+- [x] Bronze ingest: audit columns (`batch_id`, `source_file`, `ingested_at`), raw-string fidelity
+- [x] Schema contract (`config/schemas/bronze_transactions.json`) enforced on both sides
+- [x] Idempotent re-ingest (partition replace per batch)
 
-**1b. Quality gates + quarantine + Silver**
-- [ ] One named check per corruption type; failing rows → quarantine with `failure_reason`
-- [ ] Silver: type casting (failures quarantined), first-seen dedup on `txn_id`
-- [ ] PII masking (salted SHA-256, crypto-grade salt via env var) + PII registry
+**1b. Quality gates + quarantine + Silver** ✅
+- [x] One named check per corruption type; failing rows → quarantine with `failure_reason`
+- [x] Silver: type casting (failures quarantined), first-seen dedup on `txn_id`
+- [x] PII masking (salted SHA-256, crypto-grade salt via env var) + registry-driven masking (`config/pii_registry.yaml`)
+- [x] Per-run event log (`RunLog`): bronze and silver stages narrate stats as JSONL
 
 **1c. Gold detection rules**
 - [ ] R1 structuring + R3 velocity (windowed aggregations)
@@ -89,4 +90,3 @@ and replayable by seed.
 - [ ] `datagen.dev.yaml` / `datagen.full.yaml` / `datagen.stress.yaml` profiles
 - [ ] Evaluate upgrade to Spark 4.x + Delta 4.x (raises minimum Java to 17, adds Java 21 support)
 - [ ] Schema contract evolution policy (allowed changes, versioning, deprecation windows)
-- [ ] Batch files should be keyed by processing date, not event_ts — a future_timestamp-corrupted row must stay in its original day's batch (today it teleports into its own far-future batch file)

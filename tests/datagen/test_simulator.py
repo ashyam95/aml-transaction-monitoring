@@ -68,6 +68,15 @@ def test_end_to_end_determinism(small_config_module):
     assert a.corruptions == b.corruptions
 
 
+def test_processing_dates_cover_every_transaction(result, small_config_module):
+    txn_ids = set(result.transactions["txn_id"])
+    assert set(result.processing_dates) == txn_ids
+    # Processing dates are pre-corruption event dates: always inside the sim window.
+    for d in result.processing_dates.values():
+        offset = (d - small_config_module.start_date).days
+        assert 0 <= offset < small_config_module.n_days
+
+
 def test_result_carries_customer_dimension(result):
     assert result.customers
     customer_ids = {c.customer_id for c in result.customers}

@@ -47,6 +47,7 @@ def ingest_batch(
     csv_path: str,
     bronze_path: str,
     contract_path: str,
+    run_log=None,
 ) -> dict:
     source = Path(csv_path)
     batch_id = source.stem.removeprefix("batch_")
@@ -73,11 +74,16 @@ def ingest_batch(
         .partitionBy("batch_id")
         .save(bronze_path)
     )
-    return {"batch_id": batch_id, "rows_ingested": rows}
+    stats = {"batch_id": batch_id, "rows_ingested": rows}
+    if run_log is not None:
+        run_log.emit("bronze_batch_ingested", **stats)
+    return stats
 
 
-def ingest_all(spark: SparkSession, batches_dir: str, bronze_path: str, contract_path: str) -> list[dict]:
+def ingest_all(
+    spark: SparkSession, batches_dir: str, bronze_path: str, contract_path: str, run_log=None
+) -> list[dict]:
     return [
-        ingest_batch(spark, str(batch), bronze_path, contract_path)
+        ingest_batch(spark, str(batch), bronze_path, contract_path, run_log=run_log)
         for batch in sorted(Path(batches_dir).glob("batch_*.csv"))
     ]

@@ -15,3 +15,5 @@ here, in the same PR — like `ROADMAP.md`, these docs move with the code.
 | [Idempotency](idempotency.md) | Why re-running a pipeline step must be safe, and how partition replace does it |
 | [Reproducibility & randomness](reproducibility-and-rng.md) | Seeds, independent RNG streams, and statistical vs cryptographic randomness |
 | [Where dbt fits (ETL vs ELT)](where-dbt-fits.md) | Division of labor between Spark and dbt, and why both appear in this stack |
+| [Quality gates & quarantine](quality-gates-and-quarantine.md) | Named checks, failure reasons, and the DLQ/reject-file family of patterns |
+| [PII masking](pii-masking.md) | Salted hashing, why the salt is a secret key, and the registry-as-config pattern |
