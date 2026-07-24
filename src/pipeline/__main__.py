@@ -1,0 +1,58 @@
+"""CLI entry point: python -m pipeline [raw_dir] [lake_dir]
+
+Runs Bronze ingest over every batch in raw_dir, then Silver over every
+Bronze batch. Writes Delta tables plus the run event log under lake_dir.
+"""
+
+import sys
+from pathlib import Path
+
+from pipeline.bronze import ingest_all
+from pipeline.events import RunLog
+from pipeline.session import build_spark
+from pipeline.silver import process_all, resolve_salt
+
+CONTRACT = "config/schemas/bronze_transactions.json"
+REGISTRY = "config/pii_registry.yaml"
+
+
+def main() -> None:
+    raw_dir = Path(sys.argv[1] if len(sys.argv) > 1 else "data/raw")
+    lake_dir = Path(sys.argv[2] if len(sys.argv) > 2 else "data/lake")
+    salt = resolve_salt()
+
+    spark = build_spark(app_name="aml-pipeline")
+    run_log = RunLog(lake_dir / "events.jsonl")
+
+    bronze_stats = ingest_all(
+        spark, str(raw_dir / "batches"), str(lake_dir / "bronze" / "transactions"), CONTRACT, run_log=run_log
+    )
+    silver_stats = process_all(
+        spark,
+        bronze_path=str(lake_dir / "bronze" / "transactions"),
+        silver_path=str(lake_dir / "silver" / "transactions"),
+        quarantine_path=str(lake_dir / "silver" / "quarantine"),
+        accounts_csv=str(raw_dir / "accounts.csv"),
+        contract_path=CONTRACT,
+        registry_path=REGISTRY,
+        salt=salt,
+        run_log=run_log,
+    )
+    spark.stop()
+
+    rows_in = sum(s["rows_ingested"] for s in bronze_stats)
+    silver_rows = sum(s["rows_silver"] for s in silver_stats)
+    quarantined = sum(s["rows_quarantined"] for s in silver_stats)
+    reasons: dict[str, int] = {}
+    for s in silver_stats:
+        for reason, count in s["reasons"].items():
+            reasons[reason] = reasons.get(reason, 0) + count
+    print(
+        f"Bronze: {rows_in} rows across {len(bronze_stats)} batches | "
+        f"Silver: {silver_rows} | Quarantine: {quarantined} {reasons} | "
+        f"zero-loss: {rows_in == silver_rows + quarantined}"
+    )
+
+
+if __name__ == "__main__":
+    main()

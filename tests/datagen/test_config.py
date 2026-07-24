@@ -1,9 +1,9 @@
 from datetime import date
 
 import pytest
-from conftest import small_config_dict
 
 from datagen.config import ConfigError, config_from_dict, load_config
+from datagen.profiles import dev_profile
 
 
 def test_loads_repo_config():
@@ -22,21 +22,21 @@ def test_valid_dict_roundtrip(small_config):
 
 
 def test_persona_mix_must_sum_to_one():
-    d = small_config_dict()
+    d = dev_profile()
     d["persona_mix"]["salaried_worker"] = 0.9
     with pytest.raises(ConfigError, match="persona_mix"):
         config_from_dict(d)
 
 
 def test_rejects_non_positive_counts():
-    d = small_config_dict()
+    d = dev_profile()
     d["simulation"]["n_accounts"] = 0
     with pytest.raises(ConfigError, match="n_accounts"):
         config_from_dict(d)
 
 
 def test_rejects_corruption_rate_out_of_bounds():
-    d = small_config_dict()
+    d = dev_profile()
     d["corruption"]["rates"]["null_fields"] = 1.5
     with pytest.raises(ConfigError, match="null_fields"):
         config_from_dict(d)

@@ -15,16 +15,29 @@ milestone updates this file in the same PR — docs move with code.
 - [x] Daily batch writer + dimension tables + ground-truth answer key
 - [x] CI (ruff lint/format + pytest + datagen smoke run), pre-commit hooks
 
-## Phase 1 — Core pipeline (PySpark + Delta)
+## Phase 1 — Core pipeline (PySpark + Delta) — design: `docs/pipeline_design.md`
 
-- [ ] Bronze ingest: batch loader, audit columns (`batch_id`, `source_file`, `ingested_at`), schema enforcement
-- [ ] Quality gates between layers (hard-fail vs soft-warn checks)
-- [ ] Quarantine: rejected records with `failure_reason` — every corruption type caught by its matching check
-- [ ] Silver: dedup, type casting, PII masking (salted SHA-256; crypto-grade salt), PII registry
-- [ ] Gold: the four detection rules (R1 structuring, R2 layering, R3 velocity, R4 draining)
-- [ ] Reconciliation: row counts + amount sums tie out Bronze → Silver → Gold + quarantine
-- [ ] Evaluation: rule precision/recall against `ground_truth/labels.csv`; corruption→quarantine tie-out
-- [ ] SAR candidates output table
+**1a. Spark foundation + Bronze** ✅
+- [x] Spark + Delta test harness (shared session fixture; datagen as fixture factory)
+- [x] Bronze ingest: audit columns (`batch_id`, `source_file`, `ingested_at`), raw-string fidelity
+- [x] Schema contract (`config/schemas/bronze_transactions.json`) enforced on both sides
+- [x] Idempotent re-ingest (partition replace per batch)
+
+**1b. Quality gates + quarantine + Silver** ✅
+- [x] One named check per corruption type; failing rows → quarantine with `failure_reason`
+- [x] Silver: type casting (failures quarantined), first-seen dedup on `txn_id`
+- [x] PII masking (salted SHA-256, crypto-grade salt via env var) + registry-driven masking (`config/pii_registry.yaml`)
+- [x] Per-run event log (`RunLog`): bronze and silver stages narrate stats as JSONL
+
+**1c. Gold detection rules**
+- [ ] R1 structuring + R3 velocity (windowed aggregations)
+- [ ] R2 layering (account-graph self-join) + R4 draining (lag/lead)
+- [ ] SAR candidates table; thresholds in config; `reporting_threshold` shared via `config/common.yaml` + agreement test
+
+**1d. Reconciliation + evaluation**
+- [ ] Per-batch reconciliation report (row counts + amount sums tie out)
+- [ ] Evaluation harness: per-rule precision/recall vs labels; corruption→quarantine tie-out
+- [ ] Acceptance criteria green in CI: zero loss, perfect quarantine, detection floor
 
 ## Phase 2 — Orchestration & governance
 
@@ -36,10 +49,38 @@ milestone updates this file in the same PR — docs move with code.
 
 ## Phase 3 — Serving & performance
 
-- [ ] DuckDB marts over Gold
+- [ ] dbt project over DuckDB (`dbt-duckdb`): staging models over Gold Delta/Parquet, analyst marts (SAR candidate summaries, alerts per rule per day, account risk rollups)
+- [ ] dbt tests on marts + `dbt docs` lineage graph
 - [ ] Analyst query notebook
 - [ ] `docs/performance.md`: broadcast vs shuffle join, salting skewed merchants, partitioning, native-vs-UDF masking benchmark
+- [ ] Parquet source option (`batch_format` knob + Bronze format branch): CSV-vs-parquet ingest benchmark, plus the enforcement contrast (header gate vs embedded-schema comparison) documented in concepts
 - [ ] Data profiling notebook
+
+## Phase 4 — Streaming (near-real-time)
+
+- [ ] Replay emitter: datagen output re-emitted as an accelerated event stream (file-source landing dir first)
+- [ ] Streaming Bronze → Silver with Structured Streaming (`foreachBatch` quarantine routing, checkpointed, exactly-once)
+- [ ] Streaming velocity rule (windows + watermarks) evaluated against ground truth; heavy typologies stay nightly-batch — the realistic hybrid
+- [ ] Concepts notes: event-time vs processing-time, watermarks & late data, exactly-once semantics
+- [ ] Stretch: swap file source for Redpanda (Kafka-compatible broker); streaming layering rule as a stream-stream join
+
+## Phase 5 — Simulation UI (north star)
+
+An educational UI where a user composes a scenario — batch or stream,
+CSV or parquet, which typologies and corruptions — presses play, and
+*watches* the pipeline run: batches landing, rows splitting into Silver
+vs quarantine, detections lighting up, then the ground-truth reveal
+(caught vs missed vs false positive), with links to the code behind each
+stage. The backend runs the real pipeline; the registries make every
+option discoverable automatically; determinism makes scenarios shareable
+and replayable by seed.
+
+- [ ] Run API (FastAPI): start run from a composed config, `run_id` isolation, status
+- [ ] Event stream over WebSockets, fed by the per-run event log (groundwork lands from Phase 1b — see pipeline design principles)
+- [ ] Frontend: pipeline visualization, playback speed, batch vs streaming animations
+- [ ] Ground-truth reveal view: detections vs answer key, per-rule precision/recall
+- [ ] "Show the code" links from each visual stage to the source that ran
+- [ ] `make ui` Docker Compose target
 
 ## Backlog (unscheduled)
 
@@ -47,3 +88,5 @@ milestone updates this file in the same PR — docs move with code.
 - [ ] Stable per-account salary amounts
 - [ ] Cross-account structuring scenario (spread over one customer's accounts) + matching detection
 - [ ] `datagen.dev.yaml` / `datagen.full.yaml` / `datagen.stress.yaml` profiles
+- [ ] Evaluate upgrade to Spark 4.x + Delta 4.x (raises minimum Java to 17, adds Java 21 support)
+- [ ] Schema contract evolution policy (allowed changes, versioning, deprecation windows)

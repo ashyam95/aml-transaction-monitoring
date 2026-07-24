@@ -12,11 +12,10 @@ def result(small_config_module):
 
 @pytest.fixture(scope="module")
 def small_config_module():
-    from conftest import small_config_dict
-
     from datagen.config import config_from_dict
+    from datagen.profiles import dev_profile
 
-    return config_from_dict(small_config_dict())
+    return config_from_dict(dev_profile())
 
 
 def test_schema_is_exactly_the_bronze_contract(result):
@@ -67,6 +66,15 @@ def test_end_to_end_determinism(small_config_module):
     pd.testing.assert_frame_equal(a.transactions, b.transactions)
     assert a.labels == b.labels
     assert a.corruptions == b.corruptions
+
+
+def test_processing_dates_cover_every_transaction(result, small_config_module):
+    txn_ids = set(result.transactions["txn_id"])
+    assert set(result.processing_dates) == txn_ids
+    # Processing dates are pre-corruption event dates: always inside the sim window.
+    for d in result.processing_dates.values():
+        offset = (d - small_config_module.start_date).days
+        assert 0 <= offset < small_config_module.n_days
 
 
 def test_result_carries_customer_dimension(result):

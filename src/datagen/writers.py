@@ -18,7 +18,10 @@ def write_outputs(result: SimulationResult, out_dir: str | Path) -> None:
     batches_dir.mkdir(parents=True, exist_ok=True)
     truth_dir.mkdir(parents=True, exist_ok=True)
 
-    for day, batch in result.transactions.groupby(result.transactions["event_ts"].dt.date):
+    # Batches are keyed by processing date (the source system's extract day),
+    # not event_ts — a corrupted timestamp must not move a row between files.
+    processing_day = result.transactions["txn_id"].map(result.processing_dates)
+    for day, batch in result.transactions.groupby(processing_day):
         batch.to_csv(batches_dir / f"batch_{day.isoformat()}.csv", index=False)
 
     pd.DataFrame([asdict(a) for a in result.accounts]).to_csv(out_dir / "accounts.csv", index=False)

@@ -23,6 +23,10 @@ class SimulationResult:
     accounts: list[Account]
     labels: list[GroundTruthLabel]
     corruptions: list[CorruptionRecord]
+    # txn_id -> the day the source system "processed" the row (its pre-corruption
+    # event date). Batch files are keyed by this, so a future_timestamp-corrupted
+    # row still arrives in its original day's extract — corrupted and detectable.
+    processing_dates: dict[str, object]
 
 
 class Ledger:
@@ -91,6 +95,9 @@ class Simulator:
                 labels.append(label)
 
         txns = Ledger(accounts).stamp(txns)
+        # Captured before corruption: duplicates share the txn_id, and a
+        # mutated event_ts must not move a row to a different batch file.
+        processing_dates = {t.txn_id: t.event_ts.date() for t in txns}
 
         protected = {tid for label in labels for tid in label.txn_ids} if config.protect_scenarios else set()
         corruptions: list[CorruptionRecord] = []
@@ -107,4 +114,5 @@ class Simulator:
             accounts=accounts,
             labels=labels,
             corruptions=corruptions,
+            processing_dates=processing_dates,
         )

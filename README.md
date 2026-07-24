@@ -1,2 +1,112 @@
-# aml-transaction-monitoring
-End-to-end AML transaction monitoring pipeline detecting structuring, layering &amp; velocity anomalies — PySpark · Delta Lake · Airflow · DuckDB · medallion architecture with data quality gates, PII masking &amp; audit lineage
+# AML Transaction Monitoring Pipeline
+
+[![tests](https://github.com/ashyam95/aml-transaction-monitoring/actions/workflows/test.yml/badge.svg)](https://github.com/ashyam95/aml-transaction-monitoring/actions/workflows/test.yml)
+
+End-to-end Anti-Money-Laundering monitoring pipeline detecting structuring,
+layering, velocity anomalies, and account draining — PySpark · Delta Lake ·
+Airflow · dbt/DuckDB · medallion architecture with data quality gates, PII
+masking, and audit lineage.
+
+The pipeline runs on **synthetic data from its own seeded generator**, which
+injects known AML typologies and known bad data, then writes a sealed
+ground-truth answer key — so detection precision/recall and quarantine
+behavior are *measured*, not assumed. Design docs:
+[data generator](docs/datagen_design.md) ·
+[pipeline](docs/pipeline_design.md) · [roadmap](ROADMAP.md).
+
+**Learning-oriented:** [`docs/concepts/`](docs/concepts/README.md) explains
+the data-engineering concepts this repo embodies — medallion architecture,
+schema enforcement, storage-vs-compute separation, idempotency,
+reproducibility — each grounded in the actual code here.
+
+---
+
+## Prerequisites
+
+| Requirement | Version | Notes |
+|---|---|---|
+| Python | 3.10 – 3.11 | 3.11 recommended (used in CI) |
+| Java (JDK/JRE) | **17** | Spark 3.5 officially supports Java 8/11/17 — use 17 ([Temurin](https://adoptium.net/) recommended). `java -version` must work on your PATH. |
+| make | any | drives all workflows |
+| Network on first run | — | Spark fetches the Delta Lake jars from Maven Central once (cached in `~/.ivy2`) |
+
+Version pins worth knowing (see `requirements.txt`): **PySpark 3.5.x** pairs
+with **delta-spark 3.3.x** (Delta 4.x targets Spark 4.x — upgrade tracked in
+the roadmap backlog). Faker and ruff are pinned exactly for reproducibility.
+
+## Setup
+
+```bash
+git clone https://github.com/ashyam95/aml-transaction-monitoring.git
+cd aml-transaction-monitoring
+make setup      # creates .venv, installs all deps, installs pre-commit hooks
+```
+
+`make setup` builds an isolated virtualenv in `.venv/` and every `make`
+target uses it automatically — you never need to activate it (but
+`source .venv/bin/activate` works if you prefer).
+
+> **Why a virtualenv is required, not optional:** PySpark ships as an sdist,
+> and the Debian/Ubuntu *system* setuptools carries a patch that breaks its
+> build (`AttributeError: install_layout`). A venv brings clean setuptools.
+
+## Run
+
+```bash
+make test       # full test suite (datagen + Spark pipeline tests, ~3 min)
+make datagen    # generate the synthetic dataset into data/raw/
+make pipeline   # Bronze + Silver over data/raw -> Delta tables in data/lake/
+make lint       # ruff: fix lint + imports, then format
+```
+
+`make pipeline` prints a run summary (rows ingested, Silver vs quarantine
+split with failure reasons, zero-loss check) and writes a per-run event log
+to `data/lake/events.jsonl`. PII masking uses an ephemeral salt per
+invocation unless `AML_MASKING_SALT` is set in the environment.
+
+`make datagen` writes:
+
+```
+data/raw/
+├── batches/batch_YYYY-MM-DD.csv   # daily transaction batches (pipeline input)
+├── accounts.csv, customers.csv    # dimension tables
+└── ground_truth/                  # sealed answer key — the pipeline never reads it
+    ├── labels.csv                 #   injected AML scenarios + exact parameters
+    └── corruptions.csv            #   deliberately damaged rows + how
+```
+
+Every generator knob (world size, persona mix, scenario counts, corruption
+rates) is documented inline in [`config/datagen.yaml`](config/datagen.yaml).
+Same config + same seed → byte-identical data, every run, on any machine.
+
+## Repository layout
+
+```
+config/            # datagen knobs, schema contracts (bronze_transactions.json)
+docs/              # design docs (datagen, pipeline)
+src/datagen/       # synthetic data generator (personas, scenarios, corruptions)
+src/pipeline/      # PySpark + Delta pipeline (Bronze → Silver → Gold)
+tests/             # pytest suites; pipeline tests generate their own input
+ROADMAP.md         # living milestone tracker, updated in the same PR as the work
+```
+
+## Development workflow
+
+- **TDD**: no production code without a failing test first. `make test` must
+  be green before every push.
+- **Lint/format**: ruff (lint + isort-style imports + Black-style formatting)
+  runs three ways — auto-fix on commit via pre-commit hooks (installed by
+  `make setup`), on demand via `make lint`, and as a CI gate.
+- **CI** (`.github/workflows/test.yml`): ruff checks, full test suite, and an
+  end-to-end datagen smoke run on every PR.
+- **One PR per milestone**, and the PR updates `ROADMAP.md` in the same
+  change.
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| `pip install pyspark` fails with `AttributeError: install_layout` | You're installing with the Debian system Python. Use `make setup` (venv). |
+| `JAVA_HOME is not set` / `Unable to locate a Java Runtime` | Install a Java 17 JDK (e.g. Temurin) and ensure `java` is on PATH. |
+| First test run hangs ~30s at startup | Normal: one-time Delta jar download from Maven + Spark session startup. |
+| Spark tests slow on small machines | The suite uses one shared `local[2]` session (~10s startup, then fast). |
