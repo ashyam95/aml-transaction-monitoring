@@ -1,0 +1,31 @@
+# Detection rule thresholds. Each rule's knobs deliberately mirror the datagen
+# scenario knobs — and reporting_threshold MUST equal the one in
+# config/datagen.yaml (a test enforces agreement; if they drift, injected
+# structuring becomes invisible to R1).
+reporting_threshold: 200000
+
+rules:
+  structuring:            # R1: several cash deposits just under the threshold
+    band: [0.80, 1.00]    # "near threshold" = amount in [band0*T, band1*T)
+    window_hours: 24      # rolling window; must be >= the scenario's window
+    min_txns: 3
+
+  layering:               # R2: funds received then promptly forwarded
+    forward_fraction: [0.85, 1.00]  # hop forwards this share of what arrived
+    max_gap_minutes: 60             # hop must occur within this gap
+    min_amount: 10000               # ignore small-change forwards (join pruning)
+
+  velocity:               # R3: daily activity far above the account's baseline
+    baseline_days: 30     # trailing window for the per-day average
+    multiplier: 5         # daily count must exceed multiplier * baseline
+    min_daily: 10         # ...and this floor, so sparse accounts don't alert
+    min_history_days: 3   # learning period: no judgment before this much
+                          # observed history (kills the cold-start false
+                          # positives where day-1 baselines are ~zero)
+
+  draining:               # R4: one transfer empties the account, then silence
+    drain_fraction: 0.95        # transfer takes >= this share of balance_before
+    min_drained_amount: 5000    # ignore tiny accounts emptying
+    dormancy_days: 7            # no meaningful outbound activity afterwards
+    noise_floor: 500            # outbound below this doesn't break dormancy (background
+                                # merchant-pull payments tail out around ~300)

@@ -77,6 +77,17 @@ def test_processing_dates_cover_every_transaction(result, small_config_module):
         assert 0 <= offset < small_config_module.n_days
 
 
+def test_scenarios_do_not_share_accounts(result):
+    # Two scenarios landing on one account contaminate each other's pattern
+    # (e.g. structuring deposits inflate the balance a draining scenario
+    # computed its drain against), making the ground truth self-contradictory.
+    seen: dict[str, str] = {}
+    for label in result.labels:
+        for account in label.account_ids:
+            assert account not in seen, f"{account} used by both {seen[account]} and {label.scenario_id}"
+            seen[account] = label.scenario_id
+
+
 def test_result_carries_customer_dimension(result):
     assert result.customers
     customer_ids = {c.customer_id for c in result.customers}

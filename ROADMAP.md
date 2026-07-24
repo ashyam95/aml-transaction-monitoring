@@ -29,10 +29,11 @@ milestone updates this file in the same PR — docs move with code.
 - [x] PII masking (salted SHA-256, crypto-grade salt via env var) + registry-driven masking (`config/pii_registry.yaml`)
 - [x] Per-run event log (`RunLog`): bronze and silver stages narrate stats as JSONL
 
-**1c. Gold detection rules**
-- [ ] R1 structuring + R3 velocity (windowed aggregations)
-- [ ] R2 layering (account-graph self-join) + R4 draining (lag/lead)
-- [ ] SAR candidates table; thresholds in config; `reporting_threshold` shared via `config/common.yaml` + agreement test
+**1c. Gold detection rules** ✅
+- [x] R1 structuring + R3 velocity (windowed range-frame aggregations)
+- [x] R2 layering (time-bounded self-join) + R4 draining (forward dormancy frame)
+- [x] SAR candidates table; thresholds in `config/detection.yaml`; `reporting_threshold` agreement test vs datagen
+- [x] Scenario target disjointness in datagen (two scenarios on one account contaminate each other's pattern)
 
 **1d. Reconciliation + evaluation**
 - [ ] Per-batch reconciliation report (row counts + amount sums tie out)
