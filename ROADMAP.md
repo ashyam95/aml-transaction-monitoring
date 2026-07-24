@@ -52,7 +52,16 @@ milestone updates this file in the same PR — docs move with code.
 - [ ] dbt tests on marts + `dbt docs` lineage graph
 - [ ] Analyst query notebook
 - [ ] `docs/performance.md`: broadcast vs shuffle join, salting skewed merchants, partitioning, native-vs-UDF masking benchmark
+- [ ] Parquet source option (`batch_format` knob + Bronze format branch): CSV-vs-parquet ingest benchmark, plus the enforcement contrast (header gate vs embedded-schema comparison) documented in concepts
 - [ ] Data profiling notebook
+
+## Phase 4 — Streaming (near-real-time)
+
+- [ ] Replay emitter: datagen output re-emitted as an accelerated event stream (file-source landing dir first)
+- [ ] Streaming Bronze → Silver with Structured Streaming (`foreachBatch` quarantine routing, checkpointed, exactly-once)
+- [ ] Streaming velocity rule (windows + watermarks) evaluated against ground truth; heavy typologies stay nightly-batch — the realistic hybrid
+- [ ] Concepts notes: event-time vs processing-time, watermarks & late data, exactly-once semantics
+- [ ] Stretch: swap file source for Redpanda (Kafka-compatible broker); streaming layering rule as a stream-stream join
 
 ## Backlog (unscheduled)
 
