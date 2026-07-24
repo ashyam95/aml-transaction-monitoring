@@ -29,6 +29,27 @@ def small_config_dict():
                 "amount_band": [0.80, 0.99],
                 "window_hours": 24,
             },
+            "layering": {
+                "count": 1,
+                "min_depth": 2,
+                "max_depth": 4,
+                "forward_fraction": [0.90, 0.99],
+                "max_hop_delay_minutes": 30,
+                "placement_band": [0.5, 2.0],
+            },
+            "velocity_burst": {
+                "count": 1,
+                "burst_txns": [15, 30],
+                "burst_hours": 12,
+                "amount_mean": 3.5,
+                "amount_sigma": 0.6,
+            },
+            "draining": {
+                "count": 1,
+                "accumulation_txns": [4, 8],
+                "accumulation_amount_band": [0.1, 0.4],
+                "drain_fraction": [0.96, 0.99],
+            },
         },
         "corruption": {
             "protect_scenarios": True,

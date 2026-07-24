@@ -171,12 +171,20 @@ the ground-truth file knows.
 | Scenario | Script | Params (all knobs) |
 |---|---|---|
 | `structuring` | k deposits each 80–99% of the reporting threshold within a rolling window | `min_txns`, `max_txns`, `amount_band`, `window_hours` |
-| `layering` *(roadmap)* | chain/fan A→B,C→D forwarding 90–99% within minutes | depth range, forward fraction, hop delay |
-| `velocity_burst` *(roadmap)* | quiet account suddenly does 10–20× its baseline in a day | burst multiplier, burst days |
-| `draining` *(roadmap)* | weeks of normal accumulation, one >95% transfer, then silence | drain fraction, dormancy days |
+| `layering` | placement deposit → chain of fast forwards through quiet accounts (each hop 90–99% of what it received) → cash-out | `min_depth`, `max_depth`, `forward_fraction`, `max_hop_delay_minutes`, `placement_band` |
+| `velocity_burst` | quiet account suddenly receives a flood of small deposits in one day (amounts far below threshold — no structuring collision) | `burst_txns`, `burst_hours`, `amount_mean`, `amount_sigma` |
+| `draining` | scenario-injected accumulation over the first ~60% of the sim, one 96–99% transfer out, then silence | `accumulation_txns`, `accumulation_amount_band`, `drain_fraction` |
 
 Every scenario emits a `GroundTruthLabel` carrying the exact parameters drawn,
 enabling sensitivity analysis later (e.g. recall vs. detection threshold).
+
+**Self-funding rule.** The Ledger drops any transaction that would overdraw
+its origin account, so every scenario must fund itself: layering forwards
+less than each hop received, draining computes the drain against opening
+balance plus its own accumulated deposits (a known quantity at injection
+time), and deposit-only scenarios are unaffected. The end-to-end test that
+asserts every labeled txn survives into the final table doubles as the
+regression check for this rule.
 
 ---
 

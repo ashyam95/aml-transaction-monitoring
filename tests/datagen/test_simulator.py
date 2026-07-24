@@ -30,7 +30,15 @@ def test_no_ground_truth_leaks_into_transactions(result):
 
 def test_scenario_txns_present_and_labeled(result):
     txn_ids = set(result.transactions["txn_id"])
-    assert len(result.labels) == 1
+    assert len(result.labels) == 4
+    assert {l.scenario_type for l in result.labels} == {
+        "structuring",
+        "layering",
+        "velocity_burst",
+        "draining",
+    }
+    # Subset check doubles as ledger-survival proof: no scenario txn may be
+    # dropped for overdrawing — every scenario must be self-funding.
     for label in result.labels:
         assert set(label.txn_ids) <= txn_ids
 
