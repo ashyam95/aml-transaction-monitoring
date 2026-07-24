@@ -12,7 +12,8 @@ def main() -> None:
     result = Simulator(config).run()
     write_outputs(result, config.output_dir)
     print(
-        f"Generated {len(result.transactions)} transactions for {len(result.accounts)} accounts, "
+        f"Generated {len(result.transactions)} transactions for {len(result.customers)} customers "
+        f"/ {len(result.accounts)} accounts, "
         f"{len(result.labels)} injected scenarios, {len(result.corruptions)} corrupted rows "
         f"-> {config.output_dir}"
     )

@@ -28,8 +28,26 @@ CHANNELS = ("mobile", "atm", "branch", "web")
 
 
 @dataclass
+class Customer:
+    """KYC-style customer record — the PII-heavy dimension the pipeline must govern."""
+
+    customer_id: str
+    name: str
+    date_of_birth: date
+    address: str
+    national_id: str
+    phone: str
+    email: str
+    occupation: str
+    risk_rating: str  # low | medium | high
+    kyc_verified_on: date
+
+
+@dataclass
 class Account:
     account_id: str
+    customer_id: str
+    account_number: str  # IBAN-style real-world identifier — PII, masked in Silver
     name: str
     persona: str
     opened_on: date

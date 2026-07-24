@@ -16,6 +16,8 @@ def test_writes_batches_accounts_and_ground_truth(small_config, tmp_path):
     assert total_rows == len(result.transactions)
 
     assert (tmp_path / "accounts.csv").exists()
+    customers = pd.read_csv(tmp_path / "customers.csv")
+    assert len(customers) == len(result.customers)
     labels = pd.read_csv(tmp_path / "ground_truth" / "labels.csv")
     assert len(labels) == len(result.labels)
     corruptions = pd.read_csv(tmp_path / "ground_truth" / "corruptions.csv")

@@ -98,9 +98,35 @@ Two supporting decisions:
 | `channel` | str | `mobile`, `atm`, `branch`, `web` |
 | `currency` | str | mostly one; occasional others |
 
-### Accounts (`accounts.csv` — the dimension table)
+### Customers (`customers.csv` — the KYC dimension)
 
-`account_id, name, persona, opened_on, region, opening_balance`
+`customer_id, name, date_of_birth, address, national_id, phone, email,
+occupation, risk_rating, kyc_verified_on`
+
+This table exists for pipeline reasons, not decoration: it makes the PII
+registry non-trivial (a dozen sensitive fields with different masking
+strategies), gives referential-integrity checks a real chain to verify
+(transactions → accounts → customers), provides a second broadcast-join
+dimension, and carries the `risk_rating` real AML alert scoring keys on.
+A customer owns 1–3 accounts (`accounts_per_customer` knob), which later
+enables cross-account structuring detection that naive per-account rules miss.
+
+### Accounts (`accounts.csv` — the account dimension)
+
+`account_id, customer_id, account_number, name, persona, opened_on, region,
+opening_balance`
+
+`account_id` is the compact surrogate join key; `account_number` is the
+IBAN-style real-world identifier — PII that Silver must mask. The
+distinction is deliberate.
+
+**Faker policy.** PII (names, addresses, national IDs, phones, emails,
+occupations, IBANs) comes from Faker, confined to the customer builder and
+seeded from the master seed via a dedicated stream. Two guardrails protect
+reproducibility: Faker is pinned exactly in `requirements.txt` (its output
+for a given seed changes between releases), and date fields are computed
+from numpy streams, never Faker's date helpers (those are relative to
+"today" and would produce different data on different run dates).
 
 ### Ground truth (never read by the pipeline)
 
@@ -184,6 +210,11 @@ simulation:
   n_days: 30
   n_accounts: 500
 reporting_threshold: 200000   # shared with detection config
+customers:
+  accounts_per_customer:      # distribution, must sum to 1.0
+    1: 0.80
+    2: 0.15
+    3: 0.05
 persona_mix:                  # must sum to 1.0 (validated)
   salaried_worker: 0.55
   small_merchant: 0.15

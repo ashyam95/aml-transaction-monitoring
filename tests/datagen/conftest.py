@@ -12,6 +12,9 @@ def small_config_dict():
             "n_accounts": 40,
         },
         "reporting_threshold": 200000,
+        "customers": {
+            "accounts_per_customer": {1: 0.7, 2: 0.2, 3: 0.1},
+        },
         "persona_mix": {
             "salaried_worker": 0.5,
             "small_merchant": 0.2,

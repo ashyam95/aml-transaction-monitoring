@@ -30,6 +30,7 @@ class DatagenConfig:
     corruption_rates: dict[str, float]
     protect_scenarios: bool
     output_dir: str
+    accounts_per_customer: dict[int, float] = field(default_factory=lambda: {1: 1.0})
 
 
 def load_config(path: str | Path) -> DatagenConfig:
@@ -68,6 +69,13 @@ def config_from_dict(raw: dict) -> DatagenConfig:
         if not 0.0 <= rate <= 1.0:
             raise ConfigError(f"corruption rate {name} must be in [0, 1], got {rate}")
 
+    customers = raw.get("customers") or {}
+    apc = {int(k): float(v) for k, v in (customers.get("accounts_per_customer") or {1: 1.0}).items()}
+    if any(k < 1 for k in apc) or abs(sum(apc.values()) - 1.0) > 1e-6:
+        raise ConfigError(
+            f"accounts_per_customer must have keys >= 1 and sum to 1.0, got {apc}"
+        )
+
     return DatagenConfig(
         seed=int(raw["seed"]),
         start_date=start,
@@ -79,4 +87,5 @@ def config_from_dict(raw: dict) -> DatagenConfig:
         corruption_rates=rates,
         protect_scenarios=bool(corruption.get("protect_scenarios", True)),
         output_dir=str((raw.get("output") or {}).get("dir", "data/raw")),
+        accounts_per_customer=apc,
     )

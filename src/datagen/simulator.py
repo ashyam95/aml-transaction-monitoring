@@ -6,10 +6,10 @@ from datetime import timedelta
 
 import pandas as pd
 
-from datagen.accounts import build_accounts
 from datagen.config import DatagenConfig
 from datagen.corruption import CORRUPTIONS
-from datagen.models import TXN_COLUMNS, Account, CorruptionRecord, GroundTruthLabel, Transaction
+from datagen.customers import build_population
+from datagen.models import TXN_COLUMNS, Account, CorruptionRecord, Customer, GroundTruthLabel, Transaction
 from datagen.personas import PERSONAS
 from datagen.rng import RngFactory
 from datagen.scenarios import SCENARIOS
@@ -18,6 +18,7 @@ from datagen.scenarios import SCENARIOS
 @dataclass
 class SimulationResult:
     transactions: pd.DataFrame
+    customers: list[Customer]
     accounts: list[Account]
     labels: list[GroundTruthLabel]
     corruptions: list[CorruptionRecord]
@@ -58,7 +59,8 @@ class Simulator:
     def run(self) -> SimulationResult:
         config = self.config
         rngf = RngFactory(config.seed)
-        accounts = build_accounts(config, rngf)
+        population = build_population(config, rngf)
+        accounts = population.accounts
         personas = {name: PERSONAS.create(name) for name in config.persona_mix}
         others = {a.account_id: [c for c in accounts if c.account_id != a.account_id] for a in accounts}
 
@@ -98,4 +100,10 @@ class Simulator:
 
         df = pd.DataFrame([{col: getattr(t, col) for col in TXN_COLUMNS} for t in txns], columns=TXN_COLUMNS)
         df["event_ts"] = pd.to_datetime(df["event_ts"])
-        return SimulationResult(transactions=df, accounts=accounts, labels=labels, corruptions=corruptions)
+        return SimulationResult(
+            transactions=df,
+            customers=population.customers,
+            accounts=accounts,
+            labels=labels,
+            corruptions=corruptions,
+        )

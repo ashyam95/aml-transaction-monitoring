@@ -1,4 +1,7 @@
 numpy>=1.26
+# Pinned exactly: Faker output for a given seed can change between releases,
+# which would break the same-seed -> byte-identical-data guarantee.
+Faker==40.35.0
 pandas>=2.0
 PyYAML>=6.0
 pytest>=8.0

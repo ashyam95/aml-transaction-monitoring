@@ -60,6 +60,12 @@ def test_end_to_end_determinism(small_config_module):
     assert a.corruptions == b.corruptions
 
 
+def test_result_carries_customer_dimension(result):
+    assert result.customers
+    customer_ids = {c.customer_id for c in result.customers}
+    assert {a.customer_id for a in result.accounts} <= customer_ids
+
+
 def test_traffic_is_mostly_clean(result):
     flagged = {tid for label in result.labels for tid in label.txn_ids}
     assert len(flagged) / len(result.transactions) < 0.05

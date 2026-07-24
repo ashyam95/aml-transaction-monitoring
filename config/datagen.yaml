@@ -4,6 +4,11 @@ simulation:
   n_days: 30
   n_accounts: 500
 reporting_threshold: 200000
+customers:
+  accounts_per_customer:   # must sum to 1.0
+    1: 0.80
+    2: 0.15
+    3: 0.05
 persona_mix:
   salaried_worker: 0.55
   small_merchant: 0.15

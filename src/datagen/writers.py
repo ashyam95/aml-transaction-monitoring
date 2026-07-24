@@ -21,6 +21,7 @@ def write_outputs(result: SimulationResult, out_dir: str | Path) -> None:
         batch.to_csv(batches_dir / f"batch_{day.isoformat()}.csv", index=False)
 
     pd.DataFrame([asdict(a) for a in result.accounts]).to_csv(out_dir / "accounts.csv", index=False)
+    pd.DataFrame([asdict(c) for c in result.customers]).to_csv(out_dir / "customers.csv", index=False)
 
     labels = pd.DataFrame(
         [
