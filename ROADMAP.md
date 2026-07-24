@@ -36,7 +36,8 @@ milestone updates this file in the same PR — docs move with code.
 
 ## Phase 3 — Serving & performance
 
-- [ ] DuckDB marts over Gold
+- [ ] dbt project over DuckDB (`dbt-duckdb`): staging models over Gold Delta/Parquet, analyst marts (SAR candidate summaries, alerts per rule per day, account risk rollups)
+- [ ] dbt tests on marts + `dbt docs` lineage graph
 - [ ] Analyst query notebook
 - [ ] `docs/performance.md`: broadcast vs shuffle join, salting skewed merchants, partitioning, native-vs-UDF masking benchmark
 - [ ] Data profiling notebook
