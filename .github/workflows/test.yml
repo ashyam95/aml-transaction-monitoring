@@ -15,6 +15,7 @@ jobs:
           python-version: "3.11"
           cache: pip
       - run: pip install -r requirements.txt
+      - run: ruff check .
       - run: make test
       - name: datagen smoke run
         run: PYTHONPATH=src python -m datagen config/datagen.yaml

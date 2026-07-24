@@ -13,6 +13,7 @@ def result(small_config_module):
 @pytest.fixture(scope="module")
 def small_config_module():
     from conftest import small_config_dict
+
     from datagen.config import config_from_dict
 
     return config_from_dict(small_config_dict())
@@ -31,7 +32,7 @@ def test_no_ground_truth_leaks_into_transactions(result):
 def test_scenario_txns_present_and_labeled(result):
     txn_ids = set(result.transactions["txn_id"])
     assert len(result.labels) == 4
-    assert {l.scenario_type for l in result.labels} == {
+    assert {label.scenario_type for label in result.labels} == {
         "structuring",
         "layering",
         "velocity_burst",

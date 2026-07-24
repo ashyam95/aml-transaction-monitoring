@@ -26,13 +26,13 @@ def write_outputs(result: SimulationResult, out_dir: str | Path) -> None:
     labels = pd.DataFrame(
         [
             {
-                "scenario_id": l.scenario_id,
-                "scenario_type": l.scenario_type,
-                "account_ids": ";".join(l.account_ids),
-                "txn_ids": ";".join(l.txn_ids),
-                "params_json": json.dumps(l.params),
+                "scenario_id": label.scenario_id,
+                "scenario_type": label.scenario_type,
+                "account_ids": ";".join(label.account_ids),
+                "txn_ids": ";".join(label.txn_ids),
+                "params_json": json.dumps(label.params),
             }
-            for l in result.labels
+            for label in result.labels
         ],
         columns=["scenario_id", "scenario_type", "account_ids", "txn_ids", "params_json"],
     )

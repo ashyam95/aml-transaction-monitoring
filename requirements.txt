@@ -5,3 +5,4 @@ Faker==40.35.0
 pandas>=2.0
 PyYAML>=6.0
 pytest>=8.0
+ruff==0.15.8  # keep in sync with .pre-commit-config.yaml rev

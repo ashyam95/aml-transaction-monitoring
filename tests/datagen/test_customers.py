@@ -1,12 +1,11 @@
 from collections import Counter
 
 import pytest
+from conftest import small_config_dict
 
 from datagen.config import ConfigError, config_from_dict
 from datagen.customers import build_population
 from datagen.rng import RngFactory
-
-from conftest import small_config_dict
 
 
 @pytest.fixture

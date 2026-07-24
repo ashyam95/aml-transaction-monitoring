@@ -1,0 +1,8 @@
+# Install once per clone: pip install pre-commit && pre-commit install
+# After that, ruff runs (and auto-fixes import order) on every git commit.
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.15.8  # keep in sync with requirements.txt
+    hooks:
+      - id: ruff-check
+        args: [--fix]

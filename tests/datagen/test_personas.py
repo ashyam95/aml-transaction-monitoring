@@ -6,7 +6,6 @@ from datagen.accounts import build_accounts
 from datagen.personas import PERSONAS
 from datagen.rng import RngFactory
 
-
 EXPECTED_PERSONAS = {"salaried_worker", "small_merchant", "casual_user", "dormant_mule"}
 
 

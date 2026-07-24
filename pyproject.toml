@@ -1,0 +1,10 @@
+[tool.ruff]
+line-length = 110
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+# I = isort (import sorting), F = pyflakes, E = pycodestyle errors
+select = ["I", "F", "E4", "E7", "E9"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["datagen"]

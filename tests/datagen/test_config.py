@@ -1,10 +1,9 @@
 from datetime import date
 
 import pytest
+from conftest import small_config_dict
 
 from datagen.config import ConfigError, config_from_dict, load_config
-
-from conftest import small_config_dict
 
 
 def test_loads_repo_config():
