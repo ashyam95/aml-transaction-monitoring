@@ -60,3 +60,4 @@ milestone updates this file in the same PR — docs move with code.
 - [ ] Stable per-account salary amounts
 - [ ] Cross-account structuring scenario (spread over one customer's accounts) + matching detection
 - [ ] `datagen.dev.yaml` / `datagen.full.yaml` / `datagen.stress.yaml` profiles
+- [ ] Evaluate upgrade to Spark 4.x + Delta 4.x (raises minimum Java to 17, adds Java 21 support)

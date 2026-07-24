@@ -5,6 +5,7 @@
 PYTHON ?= $(shell [ -x .venv/bin/python ] && echo .venv/bin/python || echo python3)
 
 setup:
+	@command -v java >/dev/null || { echo "ERROR: Java not found. Spark 3.5 needs Java 17 (https://adoptium.net)"; exit 1; }
 	python3 -m venv .venv
 	.venv/bin/pip install --upgrade pip setuptools wheel
 	.venv/bin/pip install -r requirements.txt
@@ -18,4 +19,4 @@ lint:
 	$(PYTHON) -m ruff format .
 
 datagen:
-	$(PYTHON) -m datagen config/datagen.yaml
+	PYTHONPATH=src $(PYTHON) -m datagen config/datagen.yaml
