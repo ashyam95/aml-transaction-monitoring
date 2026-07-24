@@ -49,3 +49,30 @@ refuse a write that disagrees with the table's logged schema.
 One line to remember: **structure enforced at the door (fail loud, write
 nothing) · types enforced in Silver (fail soft, quarantine) · Delta's log
 guarding storage throughout.**
+
+## How this looks in the wild
+
+The pattern above is realistic *for regulated batch file feeds* — which is
+what this project simulates. Production varies by context, and the
+variations are worth knowing:
+
+- **Streaming: schema registries.** In Kafka pipelines, enforcement lives
+  in a Schema Registry (Avro/Protobuf) with declared *compatibility modes*
+  (backward/forward/full), checked when a producer registers a new schema
+  version — the gate sits at serialization, before data leaves the
+  producer at all.
+- **Rescue instead of reject.** Some lake platforms (e.g. Databricks Auto
+  Loader) default to schema *evolution*: an unexpected column lands in a
+  `_rescued_data` column and the pipeline keeps flowing, with drift
+  reviewed later. Availability-over-strictness — right for high-volume
+  product analytics, wrong for a regulated feed where silently absorbing
+  drift is the worse failure. Choosing between fail-loud and rescue *is*
+  the engineering decision.
+- **Self-describing formats.** Our column-order check exists because CSV
+  is positional. Production feeds migrate to parquet/avro, where the
+  schema is embedded in the file and enforced at deserialization — column
+  order stops mattering, and this whole class of failure disappears.
+- **Evolution policy.** Mature contracts also declare how they may change
+  (additive columns allowed, renames forbidden, deprecation windows).
+  This repo has the contract but not yet a documented evolution policy —
+  tracked in the roadmap backlog.
