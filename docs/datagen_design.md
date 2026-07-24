@@ -194,10 +194,18 @@ Runs last, over the assembled transaction list, mimicking real extract
 failures. Each corruption type has its own rate knob and logs every row it
 touches.
 
-Initial: `null_fields` (null out a required field), `duplicate_txn` (repeat a
-`txn_id`). Roadmap: negative/zero amounts, malformed or future timestamps,
-unknown account IDs, balance inconsistencies, truncated "bad file day"
-batches.
+| Corruption | Failure it mimics | Quarantine check it feeds |
+|---|---|---|
+| `null_fields` | flaky extract nulls a required field | not-null checks |
+| `nonpositive_amount` | sign-handling bug (negative or zero amount) | range checks |
+| `future_timestamp` | clock or parsing bug pushes `event_ts` 1–10 years out | timestamp sanity checks |
+| `unknown_account` | one side points at a nonexistent account | referential integrity |
+| `balance_break` | after-balance no longer ties out with the amount | balance consistency |
+| `duplicate_txn` | a row is replayed with the same `txn_id` | dedup logic |
+
+Corruptions apply in config order, `duplicate_txn` last so replayed rows copy
+already-corrupted state. Roadmap: truncated "bad file day" batches (a
+file-level corruption that belongs in the writer, not the row pass).
 
 **Design rule:** with `protect_scenarios: true` (default), corruption never
 touches scenario transactions, so injected typologies stay detectable.

@@ -53,7 +53,14 @@ def small_config_dict():
         },
         "corruption": {
             "protect_scenarios": True,
-            "rates": {"null_fields": 0.02, "duplicate_txn": 0.01},
+            "rates": {
+                "null_fields": 0.02,
+                "nonpositive_amount": 0.01,
+                "future_timestamp": 0.01,
+                "unknown_account": 0.01,
+                "balance_break": 0.01,
+                "duplicate_txn": 0.01,
+            },
         },
         "output": {"dir": "data/raw"},
     }

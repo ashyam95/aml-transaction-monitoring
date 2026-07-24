@@ -41,8 +41,12 @@ scenarios:
     drain_fraction: [0.96, 0.99]
 corruption:
   protect_scenarios: true
-  rates:
-    null_fields: 0.002
+  rates:                     # applied in this order; duplicate_txn last so
+    null_fields: 0.002       # replayed rows copy already-corrupted state
+    nonpositive_amount: 0.001
+    future_timestamp: 0.001
+    unknown_account: 0.001
+    balance_break: 0.002
     duplicate_txn: 0.001
 output:
   dir: data/raw
