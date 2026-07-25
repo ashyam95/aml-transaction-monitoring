@@ -9,7 +9,9 @@ from pathlib import Path
 
 from pipeline.bronze import ingest_all
 from pipeline.detection import run_detection
+from pipeline.evaluation import evaluate
 from pipeline.events import RunLog
+from pipeline.reconciliation import reconcile
 from pipeline.session import build_spark
 from pipeline.silver import process_all, resolve_salt
 
@@ -47,6 +49,25 @@ def main() -> None:
         config_path=DETECTION,
         run_log=run_log,
     )
+    recon_rows = reconcile(
+        spark,
+        bronze_path=str(lake_dir / "bronze" / "transactions"),
+        silver_path=str(lake_dir / "silver" / "transactions"),
+        quarantine_path=str(lake_dir / "silver" / "quarantine"),
+        report_path=str(lake_dir / "gold" / "reconciliation"),
+        run_log=run_log,
+    )
+    ground_truth = raw_dir / "ground_truth"
+    evaluation = None
+    if ground_truth.exists():  # real deployments have no answer key
+        evaluation = evaluate(
+            spark,
+            sar_path=str(lake_dir / "gold" / "sar_candidates"),
+            quarantine_path=str(lake_dir / "silver" / "quarantine"),
+            ground_truth_dir=str(ground_truth),
+            report_path=str(lake_dir / "gold" / "evaluation_report.json"),
+            run_log=run_log,
+        )
     spark.stop()
 
     rows_in = sum(s["rows_ingested"] for s in bronze_stats)
@@ -62,6 +83,17 @@ def main() -> None:
         f"Silver: {silver_rows} | Quarantine: {quarantined} {reasons} | "
         f"zero-loss: {rows_in == silver_rows + quarantined} | SAR candidates: {sar}"
     )
+    recon_ok = all(r["rows_ok"] and r["amounts_ok"] for r in recon_rows)
+    print(f"Reconciliation: {len(recon_rows)} batches, all tie out: {recon_ok}")
+    if evaluation:
+        rules = {
+            rule: f"recall={m['recall']} precision={m['precision']} (scenario-aware {m['scenario_aware_precision']})"
+            for rule, m in evaluation["detection"].items()
+        }
+        q = evaluation["quarantine"]
+        print(f"Evaluation vs ground truth: quarantine recall={q['recall']} precision={q['precision']}")
+        for rule, line in rules.items():
+            print(f"  {rule}: {line}")
 
 
 if __name__ == "__main__":

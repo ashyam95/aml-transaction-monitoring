@@ -35,10 +35,10 @@ milestone updates this file in the same PR — docs move with code.
 - [x] SAR candidates table; thresholds in `config/detection.yaml`; `reporting_threshold` agreement test vs datagen
 - [x] Scenario target disjointness in datagen (two scenarios on one account contaminate each other's pattern)
 
-**1d. Reconciliation + evaluation**
-- [ ] Per-batch reconciliation report (row counts + amount sums tie out)
-- [ ] Evaluation harness: per-rule precision/recall vs labels; corruption→quarantine tie-out
-- [ ] Acceptance criteria green in CI: zero loss, perfect quarantine, detection floor
+**1d. Reconciliation + evaluation** ✅ — Phase 1 complete
+- [x] Per-batch reconciliation report (row counts + amount sums tie out; Delta table + events)
+- [x] Evaluation harness: per-rule recall + two-way precision vs labels; corruption→quarantine tie-out with per-type reason-match rates; JSON report
+- [x] Acceptance criteria green in CI: zero loss, perfect quarantine, detection floor (recall 1.0 on the seeded fixture)
 
 ## Phase 2 — Orchestration & governance
 
@@ -91,3 +91,4 @@ and replayable by seed.
 - [ ] `datagen.dev.yaml` / `datagen.full.yaml` / `datagen.stress.yaml` profiles
 - [ ] Evaluate upgrade to Spark 4.x + Delta 4.x (raises minimum Java to 17, adds Java 21 support)
 - [ ] Schema contract evolution policy (allowed changes, versioning, deprecation windows)
+- [ ] Scale-harden evaluation: metrics via distributed joins instead of driver-side collect of quarantined rows (dev-only today, breaks at production volume)
