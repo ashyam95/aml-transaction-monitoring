@@ -15,6 +15,8 @@ from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 from pyspark.sql.types import StringType, StructField, StructType
 
+from pipeline.lineage import stamp
+
 AUDIT_COLUMNS = ("batch_id", "source_file", "ingested_at")
 
 
@@ -67,13 +69,13 @@ def ingest_batch(
     )
     rows = df.count()
 
-    (
+    writer = (
         df.write.format("delta")
         .mode("overwrite")
         .option("replaceWhere", f"batch_id = '{batch_id}'")
         .partitionBy("batch_id")
-        .save(bronze_path)
     )
+    stamp(writer, run_log, "bronze_ingest", batch_id=batch_id, source_file=source.name).save(bronze_path)
     stats = {"batch_id": batch_id, "rows_ingested": rows}
     if run_log is not None:
         run_log.emit("bronze_batch_ingested", **stats)

@@ -15,6 +15,8 @@ import yaml
 from pyspark.sql import DataFrame, SparkSession, Window
 from pyspark.sql import functions as F
 
+from pipeline.lineage import stamp
+
 # Schema of the SAR candidates table: column -> meaning. run_detection()
 # selects in this order, so the constant is load-bearing and the generated
 # data dictionary describes the table that is actually written.
@@ -216,5 +218,6 @@ def run_detection(
         if run_log is not None:
             run_log.emit("rule_evaluated", **rule_stats)
 
-    sar.write.format("delta").mode("overwrite").option("overwriteSchema", "true").save(sar_path)
+    writer = sar.write.format("delta").mode("overwrite").option("overwriteSchema", "true")
+    stamp(writer, run_log, "detection").save(sar_path)
     return stats

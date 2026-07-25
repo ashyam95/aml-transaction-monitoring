@@ -74,7 +74,7 @@ def lake(spark, generated, tmp_path_factory):
         salt=SALT,
         run_log=run_log,
     )
-    return SimpleNamespace(paths=paths, silver_stats=silver_stats, result=result, raw_dir=raw_dir)
+    return SimpleNamespace(root=root, paths=paths, silver_stats=silver_stats, result=result, raw_dir=raw_dir)
 
 
 @pytest.fixture(scope="session")

@@ -64,12 +64,19 @@ make datagen    # generate the synthetic dataset into data/raw/
 make pipeline   # Bronze + Silver over data/raw -> Delta tables in data/lake/
 make lint       # ruff: fix lint + imports, then format
 make docs       # regenerate docs/data_dictionary.md from config metadata
+make timetravel # reconstruct a Gold table as it stood at an earlier version
 ```
 
 `make pipeline` prints a run summary (rows ingested, Silver vs quarantine
 split with failure reasons, zero-loss check) and writes a per-run event log
 to `data/lake/events.jsonl`. PII masking uses an ephemeral salt per
 invocation unless `AML_MASKING_SALT` is set in the environment.
+
+Every run has a `run_id` that tags each event *and* is stamped into every
+Delta commit the run makes, so `data/lake/ops/lineage` answers "which run
+wrote version N of this table, from which input file" as a query. Run the
+pipeline twice, then `make timetravel` to reconstruct the earlier alert list
+— see [lineage & time travel](docs/concepts/lineage-and-time-travel.md).
 
 ### Orchestrated (Airflow 3.3 + Docker)
 

@@ -21,3 +21,4 @@ here, in the same PR — like `ROADMAP.md`, these docs move with the code.
 | [Reconciliation & evaluation](reconciliation-and-evaluation.md) | Control totals, sealed answer keys, and two-way precision |
 | [Orchestration](orchestration.md) | Why pipelines need a conductor; logical dates, backfills, and retry-safety |
 | [Data governance](data-governance.md) | Policy vs mechanism, minimisation over permission, and why the data dictionary is generated |
+| [Lineage & time travel](lineage-and-time-travel.md) | The four granularities of lineage, how it's captured in practice, and reconstructing a table as it was |

@@ -12,6 +12,7 @@ reads the same files the pipeline reads:
     pipeline.bronze.AUDIT_COLUMNS             lineage columns Bronze adds
     pipeline.silver.QUARANTINE_REASONS        the quarantine vocabulary
     pipeline.detection.RULES / SAR_COLUMNS    rules and the Gold schema
+    pipeline.lineage.LINEAGE_COLUMNS / STAGES the provenance table and stages
 
 Run `make docs` to regenerate; a test fails if the checked-in copy is stale,
 which is the enforcement half of the pattern (documentation as a build
@@ -27,6 +28,7 @@ import yaml
 
 from pipeline.bronze import AUDIT_COLUMNS, load_contract
 from pipeline.detection import RULES, SAR_COLUMNS
+from pipeline.lineage import LINEAGE_COLUMNS, STAGES
 from pipeline.silver import QUARANTINE_REASONS
 
 RESTRICTED = "Restricted"
@@ -172,6 +174,21 @@ def _dimension_section(registry: dict) -> str:
     return body.rstrip("\n") + "\n"
 
 
+def _ops_section() -> str:
+    schema = _table(["Column", "Notes"], [[f"`{name}`", note] for name, note in LINEAGE_COLUMNS.items()])
+    stages = _table(["Stage", "What it writes"], [[f"`{s}`", note] for s, note in STAGES.items()])
+    return (
+        "### `ops.lineage`\n\n"
+        "Provenance, derived from the Delta transaction log of every table the pipeline "
+        "writes: one row per commit. Each write stamps its `run_id`, stage, and inputs into "
+        "the commit itself (`userMetadata`), so this table is *reconstructed* from the logs "
+        "rather than maintained alongside them. Rebuilt in full on every run.\n\n"
+        + schema
+        + "\n**Stages that stamp provenance**\n\n"
+        + stages
+    )
+
+
 def build_dictionary(
     contract_path: str | Path,
     registry_path: str | Path,
@@ -222,6 +239,8 @@ def build_dictionary(
         _gold_section(detection),
         "## Dimensions\n",
         _dimension_section(registry),
+        "\n## Operational tables\n",
+        _ops_section(),
     ]
     return "\n".join(parts)
 

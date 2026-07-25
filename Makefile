@@ -1,4 +1,4 @@
-.PHONY: setup test lint docs datagen pipeline airflow-up airflow-down airflow-test-day
+.PHONY: setup test lint docs datagen pipeline timetravel airflow-up airflow-down airflow-test-day
 
 # Use the project venv when it exists (see requirements.txt for why a venv
 # is required locally); CI installs into the runner's Python directly.
@@ -31,6 +31,12 @@ datagen:
 pipeline:
 	PYTHONPATH=src AML_MASKING_SALT=$${AML_MASKING_SALT:-$$($(PYTHON) -c "import secrets; print(secrets.token_hex(32))")} \
 		$(PYTHON) -m pipeline data/raw data/lake
+
+# Point-in-time reconstruction over the Delta history written by `make
+# pipeline`. TABLE defaults to gold.sar_candidates; run the pipeline twice to
+# have two versions to compare.
+timetravel:
+	PYTHONPATH=src $(PYTHON) -m pipeline.timetravel data/lake $${TABLE:-gold.sar_candidates}
 
 # --- Orchestration (Airflow 3.3 via Docker Compose) ---
 # AIRFLOW_UID must match the host user or mounted-volume writes fail with

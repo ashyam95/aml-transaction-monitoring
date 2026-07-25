@@ -14,6 +14,8 @@ from __future__ import annotations
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 
+from pipeline.lineage import stamp
+
 AMOUNT_TOLERANCE = 0.01
 
 
@@ -49,7 +51,8 @@ def reconcile(
         )
         .orderBy("batch_id")
     )
-    report.write.format("delta").mode("overwrite").option("overwriteSchema", "true").save(report_path)
+    writer = report.write.format("delta").mode("overwrite").option("overwriteSchema", "true")
+    stamp(writer, run_log, "reconciliation").save(report_path)
 
     rows = [row.asDict() for row in report.collect()]
     if run_log is not None:
