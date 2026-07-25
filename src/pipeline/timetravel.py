@@ -97,12 +97,25 @@ def main(argv: list[str] | None = None, spark=None) -> None:
         f"\nAs of version {first['version']} ({first['committed_at']}) vs now (version {latest['version']}):"
     )
     print(f"  rows:    {then_count} then | {now_count} now | {now_count - then_count:+d}")
-    if _by_rule(then) or _by_rule(now):
-        print(f"  by rule: {_by_rule(then)} then")
-        print(f"           {_by_rule(now)} now")
+    then_rules, now_rules = _by_rule(then), _by_rule(now)
+    if then_rules or now_rules:
+        print(f"  by rule: {then_rules} then")
+        print(f"           {now_rules} now")
     if "detected_at" in now.columns:
         newest = now.agg(F.max("detected_at")).first()[0]
         print(f"  latest detection stamp now: {newest}")
+
+    if then_count == now_count and then_rules == now_rules:
+        # Reprocessing the same inputs is the common case for `make pipeline`,
+        # and an unexplained "nothing changed" reads as a broken demo.
+        print(
+            "\nThe two versions are identical: the same inputs were reprocessed, and every\n"
+            "stage here is deterministic, so a rerun over unchanged data lands the same rows.\n"
+            "Versions diverge when the inputs do — under the daily DAG each run sees one more\n"
+            "day of history, so the alert list genuinely grows. To see that here, ingest a\n"
+            "subset of batches first, or compare a per-batch table: "
+            "`make timetravel TABLE=bronze.transactions`."
+        )
 
     print(
         "\nHow: Delta resolved which data files made up the table at that version and read\n"

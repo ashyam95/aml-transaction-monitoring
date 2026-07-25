@@ -66,6 +66,30 @@ def test_reconstruction_reports_then_and_now(spark, two_version_lake, capsys):
     assert not spark._jsparkSession.sparkContext().isStopped(), "a borrowed session must survive"
 
 
+def test_identical_versions_are_explained_rather_than_left_ambiguous(spark, tmp_path, lake, capsys):
+    """Reprocessing the same input yields two versions with the same content.
+
+    The reconstruction is correct but shows no difference, which reads as a
+    broken demo unless the output says why.
+    """
+    root = tmp_path / "reprocessed"
+    batch = sorted((lake.raw_dir / "batches").glob("batch_*.csv"))[0]
+    for run in ("first", "second"):
+        ingest_batch(
+            spark,
+            str(batch),
+            str(root / "bronze" / "transactions"),
+            CONTRACT,
+            run_log=RunLog(root / "events.jsonl", run_id=run),
+        )
+
+    timetravel.main([str(root), "bronze.transactions"], spark=spark)
+
+    printed = capsys.readouterr().out
+    assert "identical" in printed.lower()
+    assert "same inputs" in printed, "the output must say why nothing changed"
+
+
 def test_single_version_table_says_there_is_nothing_to_compare(spark, tmp_path, lake, capsys):
     root = tmp_path / "one-version"
     batch = sorted((lake.raw_dir / "batches").glob("batch_*.csv"))[0]
