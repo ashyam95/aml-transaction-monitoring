@@ -5,6 +5,12 @@ sealed answer key the generator wrote and the pipeline never sees. It joins
 detections against labels.csv and quarantine against corruptions.csv,
 producing per-rule recall/precision and quarantine exactness.
 
+Scale boundary, on purpose: this module collect()s quarantined rows to the
+driver — proportional to data size, which is fine only because evaluation
+runs exclusively in development, where an answer key exists at all. A
+production-scale variant would compute the same metrics as distributed
+joins and collect only the final numbers.
+
 Precision is reported two ways: raw (flagged accounts that are this rule's
 own targets), and scenario-aware (flagged accounts involved in ANY injected
 scenario) — a layering intermediary flagged by the draining rule is a
