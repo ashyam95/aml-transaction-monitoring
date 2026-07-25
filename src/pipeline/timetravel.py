@@ -28,6 +28,8 @@ def commits(spark, path: str) -> list[dict]:
     rows = []
     for commit in reversed(table_history(spark, path).collect()):
         meta = parse_metadata(commit["userMetadata"])
+        # operationMetrics is a map<string,string>, so counts arrive as text.
+        written = (commit["operationMetrics"] or {}).get("numOutputRows")
         rows.append(
             {
                 "version": commit["version"],
@@ -35,7 +37,7 @@ def commits(spark, path: str) -> list[dict]:
                 "run_id": meta.get("run_id", "—"),
                 "stage": meta.get("stage", "—"),
                 "batch_id": meta.get("batch_id"),
-                "rows_written": (commit["operationMetrics"] or {}).get("numOutputRows"),
+                "rows_written": int(written) if written is not None else None,
             }
         )
     return rows
@@ -49,7 +51,9 @@ def _by_rule(df) -> dict:
     }
 
 
-def main(argv: list[str] | None = None) -> None:
+def main(argv: list[str] | None = None, spark=None) -> None:
+    """Print the demo. A caller-supplied session is used as-is and left running;
+    otherwise this owns the session and stops it on the way out."""
     argv = list(sys.argv[1:] if argv is None else argv)
     lake_dir = argv[0] if argv else "data/lake"
     table = argv[1] if len(argv) > 1 else DEFAULT_TABLE
@@ -61,7 +65,8 @@ def main(argv: list[str] | None = None) -> None:
             f"{table} not found under {lake_dir}. Run `make pipeline` first. Available: {available}"
         )
 
-    spark = build_spark(app_name="aml-timetravel")
+    owns_session = spark is None
+    spark = build_spark(app_name="aml-timetravel") if owns_session else spark
     path = tables[table]
     history = commits(spark, path)
 
@@ -79,7 +84,8 @@ def main(argv: list[str] | None = None) -> None:
             "\nOnly one version exists, so there is nothing earlier to reconstruct yet.\n"
             "Run `make pipeline` again — every run commits a new version — then re-run this."
         )
-        spark.stop()
+        if owns_session:
+            spark.stop()
         return
 
     first, latest = history[0], history[-1]
@@ -104,7 +110,8 @@ def main(argv: list[str] | None = None) -> None:
         "survive: VACUUM past the retention horizon deletes them and ends time travel for\n"
         "every version before it. That horizon is the policy decision in docs/governance.md §6."
     )
-    spark.stop()
+    if owns_session:
+        spark.stop()
 
 
 if __name__ == "__main__":
