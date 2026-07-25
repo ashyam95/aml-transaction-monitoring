@@ -177,6 +177,114 @@ def test_uncastable_value_is_quarantined_as_cast_failure(spark, generated, tmp_p
     assert "cast:amount" in rows[0]["failure_reason"]
 
 
+def _clean_row(txn_id: str, acct_a: str, acct_b: str) -> dict:
+    """A row that passes every check, for tests that damage exactly one field."""
+    return {
+        "txn_id": txn_id,
+        "event_ts": "2026-01-01 10:00:00",
+        "txn_type": "PAYMENT",
+        "amount": "100.00",
+        "orig_account": acct_a,
+        "dest_account": acct_b,
+        "orig_name": "A",
+        "dest_name": "B",
+        "orig_balance_before": "1000.00",
+        "orig_balance_after": "900.00",
+        "dest_balance_before": "500.00",
+        "dest_balance_after": "600.00",
+        "channel": "mobile",
+        "currency": "USD",
+    }
+
+
+def _run_one_batch(spark, raw_dir, tmp_path, rows: list[dict]):
+    contract_names = [c["name"] for c in load_contract(CONTRACT)]
+    lines = [",".join(contract_names)]
+    lines += [",".join(row[c] for c in contract_names) for row in rows]
+    batch = tmp_path / "batch_2026-01-01.csv"
+    batch.write_text("\n".join(lines) + "\n")
+
+    bronze, silver, quarantine = str(tmp_path / "b"), str(tmp_path / "s"), str(tmp_path / "q")
+    ingest_batch(spark, str(batch), bronze, CONTRACT)
+    process_batch(
+        spark,
+        batch_id="2026-01-01",
+        bronze_path=bronze,
+        silver_path=silver,
+        quarantine_path=quarantine,
+        accounts_csv=str(raw_dir / "accounts.csv"),
+        contract_path=CONTRACT,
+        registry_path=REGISTRY,
+        salt=SALT,
+    )
+    return (
+        spark.read.format("delta").load(silver),
+        spark.read.format("delta").load(quarantine),
+    )
+
+
+def test_every_contract_required_column_is_enforced(spark, generated, tmp_path):
+    """The contract's nullability is load-bearing, not decorative.
+
+    Driven by the contract file, so a column added as required is covered the
+    day it is declared — no test edit needed.
+    """
+    raw_dir, result = generated
+    acct_a, acct_b = result.accounts[0].account_id, result.accounts[1].account_id
+    contract = load_contract(CONTRACT)
+    required = [c["name"] for c in contract if not c["nullable"]]
+    assert required, "the contract declares no required columns — test is vacuous"
+
+    rows = []
+    for column in required:
+        row = _clean_row(f"TXN-null-{column}", acct_a, acct_b)
+        row[column] = ""
+        rows.append(row)
+
+    silver, quarantine = _run_one_batch(spark, raw_dir, tmp_path, rows)
+
+    assert silver.count() == 0, "a row missing a contract-required column reached Silver"
+    assert quarantine.count() == len(required)
+    for row in quarantine.select("failure_reason").collect():
+        assert "required_null" in row["failure_reason"]
+
+
+def test_cash_transactions_may_omit_their_missing_side(spark, generated, tmp_path):
+    """Regression: a CASH_IN has no origin and a CASH_OUT has no destination.
+
+    The contract expresses this with `required_unless`; both rows must stay clean.
+    """
+    raw_dir, result = generated
+    acct_a, acct_b = result.accounts[0].account_id, result.accounts[1].account_id
+
+    cash_in = _clean_row("TXN-cash-in", acct_a, acct_b)
+    cash_in.update(
+        txn_type="CASH_IN",
+        orig_account="",
+        orig_name="",
+        orig_balance_before="",
+        orig_balance_after="",
+        dest_balance_before="500.00",
+        dest_balance_after="600.00",
+    )
+    cash_out = _clean_row("TXN-cash-out", acct_a, acct_b)
+    cash_out.update(
+        txn_type="CASH_OUT",
+        dest_account="",
+        dest_name="",
+        dest_balance_before="",
+        dest_balance_after="",
+    )
+
+    silver, quarantine = _run_one_batch(spark, raw_dir, tmp_path, [cash_in, cash_out])
+
+    assert quarantine.count() == 0, quarantine.select("txn_id", "failure_reason").collect()
+    assert {row["txn_id"] for row in silver.select("txn_id").collect()} == {
+        "TXN-cash-in",
+        "TXN-cash-out",
+    }
+
+
 def test_resolve_salt_requires_env(monkeypatch):
     monkeypatch.delenv("AML_MASKING_SALT", raising=False)
     with pytest.raises(RuntimeError, match="AML_MASKING_SALT"):

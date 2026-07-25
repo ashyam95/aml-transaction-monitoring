@@ -30,7 +30,12 @@ x-airflow-common: &airflow-common
     # Our pipeline package + config/data, mounted read-through from the repo.
     PYTHONPATH: /opt/airflow/project/src
     AML_PROJECT_DIR: /opt/airflow/project
-    AML_MASKING_SALT: ${AML_MASKING_SALT:-local-demo-salt-not-for-production}
+    # No default on purpose: resolve_salt() raises rather than falling back, and
+    # governance §3 says the salt comes from the environment and is never
+    # committed. A default here would quietly make that untrue for the
+    # orchestrated path. Export one before `make airflow-up`:
+    #   export AML_MASKING_SALT=$(python -c "import secrets;print(secrets.token_hex(32))")
+    AML_MASKING_SALT: ${AML_MASKING_SALT:?set AML_MASKING_SALT before starting the stack}
   volumes:
     - ./dags:/opt/airflow/dags
     - ./logs:/opt/airflow/logs

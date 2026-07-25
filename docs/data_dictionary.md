@@ -27,8 +27,8 @@ Raw landing zone. Every business column is stored as a **string** — Bronze enf
 | `event_ts` | string *(raw)* | Internal | declared `timestamp` in the contract; required |
 | `txn_type` | string *(raw)* | Internal | declared `string` in the contract; required |
 | `amount` | string *(raw)* | Internal | declared `double` in the contract; required |
-| `orig_account` | string *(raw)* | Internal | declared `string` in the contract; optional |
-| `dest_account` | string *(raw)* | Internal | declared `string` in the contract; optional |
+| `orig_account` | string *(raw)* | Internal | declared `string` in the contract; required unless `txn_type` = `CASH_IN` |
+| `dest_account` | string *(raw)* | Internal | declared `string` in the contract; required unless `txn_type` = `CASH_OUT` |
 | `orig_name` | string *(raw)* | Restricted | declared `string` in the contract; optional |
 | `dest_name` | string *(raw)* | Restricted | declared `string` in the contract; optional |
 | `orig_balance_before` | string *(raw)* | Internal | declared `double` in the contract; optional |

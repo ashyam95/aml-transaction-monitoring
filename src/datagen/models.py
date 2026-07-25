@@ -24,8 +24,12 @@ TXN_COLUMNS = [
     "currency",
 ]
 
-TXN_TYPES = ("TRANSFER", "PAYMENT", "CASH_IN", "CASH_OUT", "DEBIT")
-CHANNELS = ("mobile", "atm", "branch", "web")
+# Deliberately no TXN_TYPES/CHANNELS enumerations here. They existed as
+# unreferenced tuples, which is worse than nothing: they look authoritative
+# while enforcing nothing. The vocabularies live where they are used — persona
+# and scenario strategies choose them — and the pipeline treats txn_type as an
+# open string, since a real feed can send a code you have never seen and that
+# row still has to land in Bronze as evidence.
 
 
 @dataclass

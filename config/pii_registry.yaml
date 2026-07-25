@@ -14,7 +14,8 @@ tables:
     note: >
       Dimension consumed read-only for referential checks; not yet re-published
       to Silver. account_number and name are PII and must be masked before any
-      analyst-facing copy exists (Phase 2).
+      analyst-facing copy exists — which first happens in Phase 3, when the dbt
+      marts are built. Until then no masked copy exists because no copy exists.
     sensitive_columns: [account_number, name]
   customers:
     note: >

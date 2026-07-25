@@ -1,13 +1,20 @@
-numpy>=1.26
-# Pinned exactly: Faker output for a given seed can change between releases,
-# which would break the same-seed -> byte-identical-data guarantee.
+# Full development environment: the pipeline runtime, plus the data generator
+# and the tooling. `make setup` installs this. The Airflow image installs only
+# requirements-pipeline.txt — see that file for why the split matters.
+-r requirements-pipeline.txt
+
+# Everything that feeds the generator's randomness is pinned exactly, because
+# the project promises same-seed -> byte-identical data. NumPy explicitly does
+# NOT guarantee that Generator's distribution methods produce identical streams
+# across releases (NEP 19 — it is why the frozen legacy RandomState still
+# exists), so a minor upgrade could silently change every generated amount while
+# every test stayed green: the suite checks determinism *within* a version, and
+# nothing checks it across one. Faker has the same property for a given seed.
+# Upgrading either is a deliberate act: bump, regenerate, review the data diff.
+numpy==2.4.6
+pandas==3.0.5
 Faker==40.35.0
-pandas>=2.0
-PyYAML>=6.0
+
 pytest>=8.0
 ruff==0.15.8  # keep in sync with .pre-commit-config.yaml rev
 pre-commit>=4,<5
-# Spark needs a JVM (Java 17+). Install into a virtualenv: the Debian system
-# setuptools breaks pyspark's sdist build (install_layout bug).
-pyspark>=3.5,<3.6
-delta-spark==3.3.2

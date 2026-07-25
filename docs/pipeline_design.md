@@ -1,9 +1,14 @@
 # Core Pipeline — Design (Phase 1)
 
 Turn `data/raw/` batches into Bronze → Silver → Gold Delta tables with plain
-PySpark (no Airflow yet — orchestration is Phase 2), and prove correctness
-against the generator's ground truth: every corrupted row quarantined with
-the right reason, every injected scenario measured for detection.
+PySpark, and prove correctness against the generator's ground truth: every
+corrupted row quarantined with the right reason, every injected scenario
+measured for detection.
+
+> Written as the Phase 1 design. Orchestration (Airflow, Docker) landed in
+> Phase 2 and is documented in [`concepts/orchestration.md`](concepts/orchestration.md);
+> the design decisions below still describe how the pipeline works, and the
+> DAG is thin wiring over these same functions.
 
 ---
 
@@ -93,7 +98,7 @@ the right reason, every injected scenario measured for detection.
 ## Engineering decisions
 
 - **Local Spark, pip-installed** (`pyspark 3.5.x` + `delta-spark 3.3.x`,
-  Java 17+). Docker arrives with Airflow in Phase 2. A project virtualenv
+  Java 17+); the same session factory runs inside the Airflow image. A virtualenv
   (`.venv`) avoids the Debian system-setuptools bug that breaks pyspark's
   sdist build.
 - **One shared SparkSession per test run** (session-scoped pytest fixture,

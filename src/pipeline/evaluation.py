@@ -64,6 +64,13 @@ def evaluate(
     labels = pd.read_csv(truth / "labels.csv")
     corruptions = pd.read_csv(truth / "corruptions.csv")
 
+    # Fail loud on an answer-key entry nothing scores, exactly as the
+    # EXPECTED_REASON lookup below does for an unmapped corruption type. Silently
+    # skipping it would report perfect coverage of a typology never measured.
+    unmapped = sorted(set(labels["scenario_type"]) - set(SCENARIO_RULE))
+    if unmapped:
+        raise KeyError(f"labels.csv contains scenario types with no rule mapping: {unmapped}")
+
     sar = spark.read.format("delta").load(sar_path).select("rule_id", "account_id").collect()
     flagged_by_rule: dict[str, set] = {}
     for row in sar:

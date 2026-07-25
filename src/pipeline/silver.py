@@ -16,10 +16,12 @@ order and the generated data dictionary, so the vocabulary cannot drift.
 
 from __future__ import annotations
 
+import operator
 import os
+from functools import reduce
 
 import yaml
-from pyspark.sql import DataFrame, SparkSession, Window
+from pyspark.sql import Column, DataFrame, SparkSession, Window
 from pyspark.sql import functions as F
 
 from pipeline.bronze import AUDIT_COLUMNS, load_contract
@@ -61,6 +63,28 @@ def _typed(name: str, contract_type: str):
     return col
 
 
+def _required_null(contract: list[dict]) -> Column:
+    """Build the `required_null` check from the contract's own nullability.
+
+    Deriving it here is what makes `"nullable": false` load-bearing rather than
+    decorative: a column declared required is enforced the moment it is
+    declared, and the generated data dictionary describes a rule that actually
+    runs. `required_unless` covers the two columns the transaction model makes
+    conditional — a CASH_IN has no origin, a CASH_OUT has no destination.
+    """
+    conditions = []
+    for column in contract:
+        missing = F.col(column["name"]).isNull()
+        exemption = column.get("required_unless")
+        if not column["nullable"]:
+            conditions.append(missing)
+        elif exemption:
+            conditions.append(missing & (F.col(exemption["column"]) != exemption["equals"]))
+    if not conditions:
+        return F.lit(False)
+    return reduce(operator.or_, conditions)
+
+
 def _failure_reasons(df: DataFrame, contract: list[dict], known_accounts: DataFrame) -> DataFrame:
     """Return df with a `_reasons` array column; empty array means clean."""
     amount = F.col("amount").cast("double")
@@ -100,13 +124,7 @@ def _failure_reasons(df: DataFrame, contract: list[dict], known_accounts: DataFr
         )
 
     checks = {
-        "required_null": (
-            F.col("txn_id").isNull()
-            | F.col("event_ts").isNull()
-            | F.col("amount").isNull()
-            | (F.col("orig_account").isNull() & (F.col("txn_type") != "CASH_IN"))
-            | (F.col("dest_account").isNull() & (F.col("txn_type") != "CASH_OUT"))
-        ),
+        "required_null": _required_null(contract),
         "cast:amount": F.col("amount").isNotNull() & amount.isNull(),
         "cast:event_ts": F.col("event_ts").isNotNull() & event_ts.isNull(),
         "nonpositive_amount": amount.isNotNull() & (amount <= 0),
@@ -178,7 +196,6 @@ def process_batch(
     }
     stats["rows_silver"] = stats["rows_in"] - stats["rows_quarantined"]
 
-    source_file = bronze.select("source_file").first()
     for df, path in ((silver, silver_path), (quarantine, quarantine_path)):
         writer = (
             df.write.format("delta")
@@ -186,13 +203,11 @@ def process_batch(
             .option("replaceWhere", f"batch_id = '{batch_id}'")
             .partitionBy("batch_id")
         )
-        stamp(
-            writer,
-            run_log,
-            "silver_split",
-            batch_id=batch_id,
-            source_file=source_file["source_file"] if source_file else None,
-        ).save(path)
+        # No source_file: Silver's input is the Bronze table at this batch, not a
+        # file. ops.lineage documents the column as "null past Bronze", and the
+        # trace still resolves through batch_id. Stamping it here would also cost
+        # an extra Spark action per batch just to read a value back out.
+        stamp(writer, run_log, "silver_split", batch_id=batch_id).save(path)
     flagged.unpersist()
 
     if run_log is not None:

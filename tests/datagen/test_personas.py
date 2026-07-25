@@ -2,7 +2,7 @@ from datetime import date
 
 import pytest
 
-from datagen.accounts import build_accounts
+from datagen.customers import build_population
 from datagen.personas import PERSONAS
 from datagen.rng import RngFactory
 
@@ -16,7 +16,7 @@ def test_all_personas_registered():
 @pytest.fixture
 def world(small_config):
     rngf = RngFactory(small_config.seed)
-    accounts = build_accounts(small_config, rngf)
+    accounts = build_population(small_config, rngf).accounts
     return small_config, rngf, accounts
 
 

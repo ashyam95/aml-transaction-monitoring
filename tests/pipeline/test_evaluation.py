@@ -39,9 +39,43 @@ def test_detection_floor_every_rule(report):
 
 
 def test_precision_reported_both_ways(report):
-    for rule_id, metrics in report.metrics["detection"].items():
+    for metrics in report.metrics["detection"].values():
         assert 0 < metrics["precision"] <= 1.0
         assert metrics["scenario_aware_precision"] >= metrics["precision"]
+
+
+def test_every_generator_scenario_maps_to_a_rule():
+    """A scenario the generator can inject must be something evaluation scores.
+
+    Without this, adding a typology to datagen silently produces labels nothing
+    is ever measured against — the answer key would grow a section no exam
+    covers. The mirror of the KeyError EXPECTED_REASON already raises for an
+    unmapped corruption type.
+    """
+    from datagen.scenarios import SCENARIOS
+    from pipeline.evaluation import SCENARIO_RULE
+
+    assert set(SCENARIOS.names()) == set(SCENARIO_RULE)
+
+
+def test_unmapped_scenario_in_labels_fails_loudly(spark, lake, detected, tmp_path):
+    """Defence in depth: labels from an older/newer generator must not be ignored."""
+    truth = tmp_path / "ground_truth"
+    truth.mkdir()
+    (truth / "labels.csv").write_text(
+        "scenario_id,scenario_type,account_ids,txn_ids,params_json\nsmurf-0,smurfing,ACC000001,TXN-1,{}\n"
+    )
+    (lake.raw_dir / "ground_truth" / "corruptions.csv").read_text()  # sanity: real one exists
+    (truth / "corruptions.csv").write_text("txn_id,corruption_type,field\n")
+
+    with pytest.raises(KeyError, match="smurfing"):
+        evaluate(
+            spark,
+            sar_path=lake.paths.sar,
+            quarantine_path=lake.paths.quarantine,
+            ground_truth_dir=str(truth),
+            report_path=str(tmp_path / "report.json"),
+        )
 
 
 def test_report_written_as_json(report):
