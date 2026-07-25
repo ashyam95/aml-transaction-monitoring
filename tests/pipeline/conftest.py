@@ -75,3 +75,19 @@ def lake(spark, generated, tmp_path_factory):
         run_log=run_log,
     )
     return SimpleNamespace(paths=paths, silver_stats=silver_stats, result=result, raw_dir=raw_dir)
+
+
+@pytest.fixture(scope="session")
+def detected(spark, lake):
+    """Detection run once over the shared lake; used by detection and evaluation suites."""
+    from pipeline.detection import run_detection
+    from pipeline.events import RunLog
+
+    stats = run_detection(
+        spark,
+        silver_path=lake.paths.silver,
+        sar_path=lake.paths.sar,
+        config_path="config/detection.yaml",
+        run_log=RunLog(lake.paths.events),
+    )
+    return SimpleNamespace(stats=stats, lake=lake)

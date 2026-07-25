@@ -6,7 +6,6 @@ import yaml
 
 from datagen.config import load_config
 from pipeline.detection import RULES, load_detection_config, run_detection
-from pipeline.events import RunLog
 
 DETECTION_CONFIG = "config/detection.yaml"
 SAR_COLUMNS = {"rule_id", "account_id", "window_start", "window_end", "evidence", "detected_at"}
@@ -22,14 +21,8 @@ def scenario_accounts(result, scenario_type):
 
 
 @pytest.fixture(scope="module")
-def detection(spark, lake):
-    stats = run_detection(
-        spark,
-        silver_path=lake.paths.silver,
-        sar_path=lake.paths.sar,
-        config_path=DETECTION_CONFIG,
-        run_log=RunLog(lake.paths.events),
-    )
+def detection(spark, lake, detected):
+    stats = detected.stats
     sar = spark.read.format("delta").load(lake.paths.sar)
     flagged = {
         rule: {r["account_id"] for r in sar.where(sar.rule_id == rule).select("account_id").collect()}
