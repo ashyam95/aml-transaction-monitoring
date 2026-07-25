@@ -1,4 +1,4 @@
-.PHONY: setup test lint datagen pipeline airflow-up airflow-down airflow-test-day
+.PHONY: setup test lint docs datagen pipeline airflow-up airflow-down airflow-test-day
 
 # Use the project venv when it exists (see requirements.txt for why a venv
 # is required locally); CI installs into the runner's Python directly.
@@ -17,6 +17,11 @@ test:
 lint:
 	$(PYTHON) -m ruff check --fix .
 	$(PYTHON) -m ruff format .
+
+# Regenerate docs/data_dictionary.md from the schema contract, PII registry,
+# and detection config. A test fails if the checked-in copy is stale.
+docs:
+	PYTHONPATH=src $(PYTHON) -m pipeline.catalog
 
 datagen:
 	PYTHONPATH=src $(PYTHON) -m datagen config/datagen.yaml

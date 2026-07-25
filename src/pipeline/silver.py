@@ -9,15 +9,9 @@ Every row from a Bronze batch lands in exactly one of two places:
   column joining every failed check with ";".
 
 One named check exists per corruption type the generator injects, so the
-quarantine can be verified exactly against ground_truth/corruptions.csv:
-
-    required_null       a field that must be present is null
-    cast:<column>       value present but not castable to the contract type
-    nonpositive_amount  amount <= 0
-    future_timestamp    event date after the batch's processing date
-    unknown_account     account id absent from the accounts dimension
-    balance_break       before/after balances don't tie out with the amount
-    duplicate_txn       txn_id already seen (first row kept, replays rejected)
+quarantine can be verified exactly against ground_truth/corruptions.csv.
+QUARANTINE_REASONS below is that list — it drives both the check evaluation
+order and the generated data dictionary, so the vocabulary cannot drift.
 """
 
 from __future__ import annotations
@@ -31,6 +25,19 @@ from pyspark.sql import functions as F
 from pipeline.bronze import AUDIT_COLUMNS, load_contract
 
 BALANCE_TOLERANCE = 0.02  # ledger stamps round to 2dp; genuine breaks are >= 50
+
+# The quarantine vocabulary: reason name -> plain-language meaning. Order here
+# is the order checks are evaluated and joined into `failure_reason`.
+QUARANTINE_REASONS: dict[str, str] = {
+    "required_null": "a field the contract requires is null",
+    "cast:amount": "amount is present but not castable to double",
+    "cast:event_ts": "event_ts is present but not parseable as a timestamp",
+    "nonpositive_amount": "amount is zero or negative",
+    "future_timestamp": "event date is after the batch's processing date",
+    "unknown_account": "an account id is absent from the accounts dimension",
+    "balance_break": "before/after balances do not tie out with the amount",
+    "duplicate_txn": "txn_id already seen; the first row is kept and replays rejected",
+}
 
 
 def resolve_salt() -> str:
@@ -91,33 +98,28 @@ def _failure_reasons(df: DataFrame, contract: list[dict], known_accounts: DataFr
             )
         )
 
-    checks = [
-        (
-            "required_null",
+    checks = {
+        "required_null": (
             F.col("txn_id").isNull()
             | F.col("event_ts").isNull()
             | F.col("amount").isNull()
             | (F.col("orig_account").isNull() & (F.col("txn_type") != "CASH_IN"))
-            | (F.col("dest_account").isNull() & (F.col("txn_type") != "CASH_OUT")),
+            | (F.col("dest_account").isNull() & (F.col("txn_type") != "CASH_OUT"))
         ),
-        ("cast:amount", F.col("amount").isNotNull() & amount.isNull()),
-        ("cast:event_ts", F.col("event_ts").isNotNull() & event_ts.isNull()),
-        ("nonpositive_amount", amount.isNotNull() & (amount <= 0)),
-        ("future_timestamp", event_ts.isNotNull() & (F.to_date(event_ts) > F.to_date("batch_id"))),
-        (
-            "unknown_account",
-            (F.col("orig_account").isNotNull() & F.col("_orig_known").isNull())
-            | (F.col("dest_account").isNotNull() & F.col("_dest_known").isNull()),
-        ),
-        (
-            "balance_break",
-            tie_out("orig_balance_before", "orig_balance_after", -1)
-            | tie_out("dest_balance_before", "dest_balance_after", +1),
-        ),
-        ("duplicate_txn", F.col("_rn") > 1),
-    ]
+        "cast:amount": F.col("amount").isNotNull() & amount.isNull(),
+        "cast:event_ts": F.col("event_ts").isNotNull() & event_ts.isNull(),
+        "nonpositive_amount": amount.isNotNull() & (amount <= 0),
+        "future_timestamp": event_ts.isNotNull() & (F.to_date(event_ts) > F.to_date("batch_id")),
+        "unknown_account": (F.col("orig_account").isNotNull() & F.col("_orig_known").isNull())
+        | (F.col("dest_account").isNotNull() & F.col("_dest_known").isNull()),
+        "balance_break": tie_out("orig_balance_before", "orig_balance_after", -1)
+        | tie_out("dest_balance_before", "dest_balance_after", +1),
+        "duplicate_txn": F.col("_rn") > 1,
+    }
 
-    reasons = F.array_compact(F.array(*[F.when(cond, F.lit(name)) for name, cond in checks]))
+    # Indexing by QUARANTINE_REASONS (not by `checks`) makes the documented
+    # vocabulary authoritative: a check with no documented reason is a KeyError.
+    reasons = F.array_compact(F.array(*[F.when(checks[name], F.lit(name)) for name in QUARANTINE_REASONS]))
     return df.withColumn("_reasons", reasons).drop("_orig_known", "_dest_known", "_rn")
 
 

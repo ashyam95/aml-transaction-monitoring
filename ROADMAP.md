@@ -41,10 +41,17 @@ milestone updates this file in the same PR — docs move with code.
 - [x] Acceptance criteria green in CI: zero loss, perfect quarantine, detection floor (recall 1.0 on the seeded fixture)
 
 ## Phase 2 — Orchestration & governance
-
+**2a. Airflow DAG + container stack** ✅
 - [x] Airflow 3.3 DAG (TaskFlow/Task SDK): ingest → silver → {detect, reconcile}; logical date = batch_id; catchup backfill over the simulated month; Docker Compose stack (LocalExecutor, slim)
-- [ ] `docs/governance.md`: PII policy, quarantine policy, access tiers, retention
-- [ ] `docs/aml_rules.md`: per-rule definition, logic, threshold rationale, false-positive discussion
+
+**2b. Governance & rule documentation** ✅
+- [x] `docs/governance.md`: classification, PII inventory, masking/salt policy, quarantine policy, access tiers (with the honest "no real IAM here" framing + managed-platform mapping), retention vs time-travel tension, audit-trail inventory
+- [x] `docs/aml_rules.md`: per-rule typology, logic with code pointers, threshold rationale, measured recall/two-way precision, evasion and false-positive discussion
+- [x] `docs/data_dictionary.md` **generated** from the schema contract + PII registry + detection config (`make docs`), with a CI drift guard
+- [x] `QUARANTINE_REASONS` / `SAR_COLUMNS` promoted to load-bearing constants so docs and behavior share one source
+- [x] Concepts note: data governance (policy vs mechanism, minimisation over permission, generated catalogs)
+
+**2c. Lineage & time travel**
 - [ ] Batch lineage log
 - [ ] Delta time travel demo (point-in-time reconstruction)
 
