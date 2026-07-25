@@ -20,3 +20,4 @@ here, in the same PR — like `ROADMAP.md`, these docs move with the code.
 | [Window functions & detection](window-functions-and-detection.md) | Range vs row frames, time-bounded self-joins, and threshold design for AML rules |
 | [Reconciliation & evaluation](reconciliation-and-evaluation.md) | Control totals, sealed answer keys, and two-way precision |
 | [Orchestration](orchestration.md) | Why pipelines need a conductor; logical dates, backfills, and retry-safety |
+| [Data governance](data-governance.md) | Policy vs mechanism, minimisation over permission, and why the data dictionary is generated |

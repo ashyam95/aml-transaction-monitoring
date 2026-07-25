@@ -14,6 +14,12 @@ behavior are *measured*, not assumed. Design docs:
 [data generator](docs/datagen_design.md) ·
 [pipeline](docs/pipeline_design.md) · [roadmap](ROADMAP.md).
 
+**Reference:** [AML rules](docs/aml_rules.md) (what each rule detects and how
+well it measures up) · [governance](docs/governance.md) (classification,
+masking, access tiers, retention) ·
+[data dictionary](docs/data_dictionary.md) (generated from the schema
+contract and PII registry — `make docs`).
+
 **Learning-oriented:** [`docs/concepts/`](docs/concepts/README.md) explains
 the data-engineering concepts this repo embodies — medallion architecture,
 schema enforcement, storage-vs-compute separation, idempotency,
@@ -57,6 +63,7 @@ make test       # full test suite (datagen + Spark pipeline tests, ~3 min)
 make datagen    # generate the synthetic dataset into data/raw/
 make pipeline   # Bronze + Silver over data/raw -> Delta tables in data/lake/
 make lint       # ruff: fix lint + imports, then format
+make docs       # regenerate docs/data_dictionary.md from config metadata
 ```
 
 `make pipeline` prints a run summary (rows ingested, Silver vs quarantine
@@ -99,7 +106,8 @@ Same config + same seed → byte-identical data, every run, on any machine.
 
 ```
 config/            # datagen knobs, schema contracts (bronze_transactions.json)
-docs/              # design docs (datagen, pipeline)
+docs/              # design docs, AML rule reference, governance, concepts
+                   #   data_dictionary.md is generated — `make docs`, guarded by a test
 src/datagen/       # synthetic data generator (personas, scenarios, corruptions)
 src/pipeline/      # PySpark + Delta pipeline (Bronze → Silver → Gold)
 tests/             # pytest suites; pipeline tests generate their own input

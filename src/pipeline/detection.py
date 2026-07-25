@@ -15,6 +15,18 @@ import yaml
 from pyspark.sql import DataFrame, SparkSession, Window
 from pyspark.sql import functions as F
 
+# Schema of the SAR candidates table: column -> meaning. run_detection()
+# selects in this order, so the constant is load-bearing and the generated
+# data dictionary describes the table that is actually written.
+SAR_COLUMNS: dict[str, str] = {
+    "account_id": "account the alert is raised against",
+    "window_start": "earliest event timestamp in the matched pattern",
+    "window_end": "latest event timestamp in the matched pattern",
+    "evidence": "JSON of the numbers that triggered the rule (keys vary by rule)",
+    "rule_id": "which rule fired",
+    "detected_at": "wall-clock time of the detection run that produced the row",
+}
+
 
 def load_detection_config(path: str) -> dict:
     with open(path) as f:
@@ -196,6 +208,7 @@ def run_detection(
             rule_fn(silver, config["rules"][config_key], threshold)
             .withColumn("rule_id", F.lit(rule_id))
             .withColumn("detected_at", F.current_timestamp())
+            .select(*SAR_COLUMNS)
         )
         sar = candidates if sar is None else sar.unionByName(candidates)
         rule_stats = {"rule_id": rule_id, "candidates": candidates.count()}
