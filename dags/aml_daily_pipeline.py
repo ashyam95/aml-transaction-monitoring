@@ -58,7 +58,7 @@ def aml_daily_pipeline():
     @task
     def ingest_bronze(ds: str | None = None) -> dict:
         """Land the day's batch file into Bronze (schema-enforced, idempotent)."""
-        from airflow.exceptions import AirflowSkipException
+        from airflow.sdk.exceptions import AirflowSkipException
 
         from pipeline.bronze import ingest_batch
         from pipeline.session import build_spark
