@@ -42,7 +42,7 @@ milestone updates this file in the same PR — docs move with code.
 
 ## Phase 2 — Orchestration & governance
 
-- [ ] Airflow DAG: ingest → validate → transform → detect → reconcile
+- [x] Airflow 3.3 DAG (TaskFlow/Task SDK): ingest → silver → {detect, reconcile}; logical date = batch_id; catchup backfill over the simulated month; Docker Compose stack (LocalExecutor, slim)
 - [ ] `docs/governance.md`: PII policy, quarantine policy, access tiers, retention
 - [ ] `docs/aml_rules.md`: per-rule definition, logic, threshold rationale, false-positive discussion
 - [ ] Batch lineage log

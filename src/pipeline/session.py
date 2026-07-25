@@ -2,8 +2,19 @@
 
 from __future__ import annotations
 
-from delta import configure_spark_with_delta_pip
+import glob
+import os
+
 from pyspark.sql import SparkSession
+
+
+def _delta_jars_baked() -> bool:
+    """True when the Delta jars sit in pyspark's own jar dir (the Docker image
+    bakes them there), so the Ivy fetch can be skipped and sessions start
+    offline."""
+    import pyspark
+
+    return bool(glob.glob(os.path.join(os.path.dirname(pyspark.__file__), "jars", "delta-spark_*.jar")))
 
 
 def build_spark(app_name: str = "aml-pipeline", master: str = "local[2]") -> SparkSession:
@@ -15,4 +26,9 @@ def build_spark(app_name: str = "aml-pipeline", master: str = "local[2]") -> Spa
         .config("spark.sql.shuffle.partitions", "4")
         .config("spark.ui.showConsoleProgress", "false")
     )
+    if _delta_jars_baked():
+        return builder.getOrCreate()
+
+    from delta import configure_spark_with_delta_pip
+
     return configure_spark_with_delta_pip(builder).getOrCreate()

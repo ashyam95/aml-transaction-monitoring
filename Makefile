@@ -1,4 +1,4 @@
-.PHONY: setup test lint datagen pipeline
+.PHONY: setup test lint datagen pipeline airflow-up airflow-down airflow-test-day
 
 # Use the project venv when it exists (see requirements.txt for why a venv
 # is required locally); CI installs into the runner's Python directly.
@@ -26,3 +26,16 @@ datagen:
 pipeline:
 	PYTHONPATH=src AML_MASKING_SALT=$${AML_MASKING_SALT:-$$($(PYTHON) -c "import secrets; print(secrets.token_hex(32))")} \
 		$(PYTHON) -m pipeline data/raw data/lake
+
+# --- Orchestration (Airflow 3.3 via Docker Compose) ---
+airflow-up:
+	docker compose up -d --build
+	@echo "Airflow UI: http://localhost:8080 (local demo auth: any user is admin)"
+	@echo "Unpause 'aml_daily_pipeline' to replay the simulated month as a backfill."
+
+airflow-down:
+	docker compose down
+
+# Run one simulated day end-to-end inside the container without the scheduler
+airflow-test-day:
+	docker compose run --rm airflow-scheduler airflow dags test aml_daily_pipeline $${DS:-2026-01-05}

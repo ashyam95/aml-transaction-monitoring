@@ -219,3 +219,10 @@ __marimo__/
 
 # Generated synthetic data
 data/
+
+# Airflow local test/dev home
+.airflow/
+logs/
+
+# Local-only proxy CA certs for docker builds
+orchestration/certs/*.crt

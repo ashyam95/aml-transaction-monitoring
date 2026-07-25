@@ -1,0 +1,9 @@
+# Orchestration-only dependencies. Installed in the Airflow Docker image and
+# (optionally) locally/CI to run the DAG structure tests. Kept separate from
+# requirements.txt so the core pipeline env stays lean.
+#
+# Best practice: install with the official constraints file for reproducible
+# resolution, e.g.:
+#   pip install -r requirements-airflow.txt --constraint \
+#     https://raw.githubusercontent.com/apache/airflow/constraints-3.3.0/constraints-3.11.txt
+apache-airflow==3.3.0

@@ -64,6 +64,22 @@ split with failure reasons, zero-loss check) and writes a per-run event log
 to `data/lake/events.jsonl`. PII masking uses an ephemeral salt per
 invocation unless `AML_MASKING_SALT` is set in the environment.
 
+### Orchestrated (Airflow 3.3 + Docker)
+
+```bash
+make airflow-up        # builds the image, starts the stack; UI at http://localhost:8080
+make airflow-test-day  # run one simulated day end-to-end inside the container
+make airflow-down
+```
+
+The `aml_daily_pipeline` DAG runs one dated run per simulated banking day
+(logical date = batch_id); unpausing it replays the whole month as an
+Airflow backfill with per-day visibility, retries, and run history. The
+DAG is thin wiring over the same functions the CLI uses — see
+[`docs/concepts/orchestration.md`](docs/concepts/orchestration.md).
+Requires Docker; local demo auth (every login is admin) — not a
+production configuration.
+
 `make datagen` writes:
 
 ```
