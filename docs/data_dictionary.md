@@ -148,3 +148,31 @@ Account dimension; consumed read-only by Silver for referential checks.
 |---|---|---|
 | `account_number` | Restricted | PII — must be masked before any analyst-facing copy |
 | `name` | Restricted | PII — must be masked before any analyst-facing copy |
+
+
+## Operational tables
+
+### `ops.lineage`
+
+Provenance, derived from the Delta transaction log of every table the pipeline writes: one row per commit. Each write stamps its `run_id`, stage, and inputs into the commit itself (`userMetadata`), so this table is *reconstructed* from the logs rather than maintained alongside them. Rebuilt in full on every run.
+
+| Column | Notes |
+|---|---|
+| `table` | logical table name, e.g. `silver.transactions` |
+| `version` | Delta version this commit produced |
+| `committed_at` | when the commit landed, read from the transaction log |
+| `operation` | Delta operation recorded for the commit, e.g. `WRITE` |
+| `run_id` | pipeline run that made the write |
+| `stage` | pipeline stage that made the write (see `STAGES`) |
+| `batch_id` | processing date the write belongs to; null for whole-table writes |
+| `source_file` | input file the rows came from; null past Bronze |
+| `rows_written` | `numOutputRows` from the commit metrics, when Delta recorded it |
+
+**Stages that stamp provenance**
+
+| Stage | What it writes |
+|---|---|
+| `bronze_ingest` | raw batch CSV -> bronze.transactions |
+| `silver_split` | bronze.transactions -> silver.transactions + silver.quarantine |
+| `detection` | silver.transactions -> gold.sar_candidates |
+| `reconciliation` | control totals across layers -> gold.reconciliation |

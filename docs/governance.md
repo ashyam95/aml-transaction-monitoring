@@ -132,8 +132,13 @@ remains behind read-time policy.
 - **Batches**: `data/raw/batches/*.csv`, one per processing date, kept for the
   simulated month.
 - **Delta history**: every table keeps its transaction log, so any table can be
-  read as of a prior version or timestamp — the point-in-time reconstruction
-  demo is Phase 2c on the roadmap.
+  read as of a prior version or timestamp. `make timetravel` reconstructs the
+  SAR candidate list as it stood at an earlier version — the question "what did
+  the analyst see when they made that call?" is answerable here, not just in
+  principle. Defaults worth knowing: file retention is 7 days
+  (`delta.deletedFileRetentionDuration`, enforced by `VACUUM`) and log retention
+  30 days (`delta.logRetentionDuration`). Neither is tuned in this project;
+  a real deployment sets both to the stated horizon.
 - **The tension worth knowing**: time travel and deletion obligations pull in
   opposite directions. A GDPR erasure request is not satisfied by deleting a row
   from the current version while every historical version still contains it —
@@ -151,15 +156,23 @@ Everything the pipeline does is recoverable after the fact:
 | Artifact | What it answers |
 |---|---|
 | `batch_id`, `source_file`, `ingested_at` on every row | Where did this row come from and when? |
-| Delta transaction log | What did this table look like at time T? Who wrote version N? |
+| Delta transaction log | What did this table look like at time T? |
+| `userMetadata` stamped into every commit (`src/pipeline/lineage.py`) | Which run and which stage wrote version N, from which input file? |
+| `ops.lineage` | The above, as a queryable table: one row per commit across every table. |
 | `RunLog` JSONL events (`src/pipeline/events.py`) | What did each stage do on this run, with what counts? |
 | Reconciliation report | Did every batch tie out, rows and amounts? |
 | `failure_reason` per quarantined row | Why exactly was this row rejected? |
 | `evaluation_report.json` | How well did detection perform, per rule? |
 
-The gap: **no identity anywhere**. Every log records what happened, never who
-did it. Real audit requires an authenticated principal on every action, and
-that is the same missing piece as §5 — no identity system, so no attribution.
+One identity spans all of it: a run's `run_id` tags every event in the JSONL log
+*and* every Delta commit that run makes, so "what the run did" and "what the run
+wrote" join. Under Airflow the DAG passes Airflow's own run id through, which
+makes the trail end at an inspectable DAG run.
+
+The gap: **no human identity anywhere**. `run_id` attributes a write to a
+*process*, never to a person. Real audit requires an authenticated principal on
+every action, and that is the same missing piece as §5 — no identity system, so
+no attribution.
 
 ## 8. Ground-truth discipline
 

@@ -2,6 +2,9 @@
 
 Runs Bronze ingest over every batch in raw_dir, then Silver over every
 Bronze batch. Writes Delta tables plus the run event log under lake_dir.
+
+The whole invocation shares one run_id: it tags every event in the log and
+is stamped into every Delta commit the run makes (see pipeline/lineage.py).
 """
 
 import sys
@@ -11,6 +14,7 @@ from pipeline.bronze import ingest_all
 from pipeline.detection import run_detection
 from pipeline.evaluation import evaluate
 from pipeline.events import RunLog
+from pipeline.lineage import LINEAGE_PATH, build_lineage, tables_in
 from pipeline.reconciliation import reconcile
 from pipeline.session import build_spark
 from pipeline.silver import process_all, resolve_salt
@@ -68,6 +72,10 @@ def main() -> None:
             report_path=str(lake_dir / "gold" / "evaluation_report.json"),
             run_log=run_log,
         )
+    # Last: lineage reads the commits every stage above just made.
+    lineage_rows = build_lineage(
+        spark, tables_in(lake_dir), str(lake_dir / LINEAGE_PATH), run_log=run_log
+    ).count()
     spark.stop()
 
     rows_in = sum(s["rows_ingested"] for s in bronze_stats)
@@ -85,6 +93,7 @@ def main() -> None:
     )
     recon_ok = all(r["rows_ok"] and r["amounts_ok"] for r in recon_rows)
     print(f"Reconciliation: {len(recon_rows)} batches, all tie out: {recon_ok}")
+    print(f"Lineage: run_id={run_log.run_id} | {lineage_rows} commits recorded in {LINEAGE_PATH}")
     if evaluation:
         rules = {
             rule: f"recall={m['recall']} precision={m['precision']} (scenario-aware {m['scenario_aware_precision']})"

@@ -11,7 +11,7 @@ airflow = pytest.importorskip("airflow", reason="apache-airflow not installed")
 
 from airflow.models import DagBag  # noqa: E402
 
-EXPECTED_TASKS = {"ingest_bronze", "build_silver", "detect", "reconcile_lake"}
+EXPECTED_TASKS = {"ingest_bronze", "build_silver", "detect", "reconcile_lake", "record_lineage"}
 
 
 @pytest.fixture(scope="module")
@@ -35,6 +35,10 @@ def test_tasks_and_dependencies(dag):
     assert {t.task_id for t in ingest.downstream_list} == {"build_silver"}
     # Detection and reconciliation both wait for Silver, run independently.
     assert {t.task_id for t in silver.downstream_list} == {"detect", "reconcile_lake"}
+    # Lineage runs last: it reads the commits every other task made.
+    lineage = dag.get_task("record_lineage")
+    assert {t.task_id for t in lineage.upstream_list} == {"detect", "reconcile_lake"}
+    assert not lineage.downstream_list
 
 
 def test_daily_replay_over_the_simulated_month(dag):

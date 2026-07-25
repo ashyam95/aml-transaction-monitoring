@@ -108,3 +108,7 @@ the right reason, every injected scenario measured for detection.
   structured event to a per-run log. This is deliberate groundwork for the
   Phase 5 simulation UI, which will animate the pipeline from exactly these
   events — cheap to accrete stage-by-stage, miserable to retrofit.
+- **Every stage signs its work.** From 2c, each stage also stamps its
+  `run_id`, name, and inputs into the Delta commit it makes, so the narration
+  in the event log and the versions on disk share one identity and can be
+  joined after the fact (`ops.lineage`).

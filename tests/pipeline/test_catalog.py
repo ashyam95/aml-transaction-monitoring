@@ -12,6 +12,7 @@ import pytest
 from pipeline import catalog
 from pipeline.bronze import AUDIT_COLUMNS
 from pipeline.detection import RULES
+from pipeline.lineage import LINEAGE_COLUMNS, STAGES
 from pipeline.silver import QUARANTINE_REASONS
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -65,6 +66,15 @@ def test_detection_rules_and_thresholds_are_documented(rendered):
         assert rule_id in gold
     # Thresholds are quoted from config, not retyped into prose.
     assert "min_txns" in gold and "dormancy_days" in gold
+
+
+def test_lineage_table_and_stages_are_documented(rendered):
+    ops = catalog.section(rendered, "ops.lineage")
+    for column, meaning in LINEAGE_COLUMNS.items():
+        assert f"`{column}`" in ops
+        assert meaning in ops
+    for stage, description in STAGES.items():
+        assert stage in ops and description in ops
 
 
 def test_checked_in_dictionary_is_up_to_date(rendered):

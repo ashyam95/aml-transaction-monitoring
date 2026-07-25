@@ -51,9 +51,17 @@ milestone updates this file in the same PR — docs move with code.
 - [x] `QUARANTINE_REASONS` / `SAR_COLUMNS` promoted to load-bearing constants so docs and behavior share one source
 - [x] Concepts note: data governance (policy vs mechanism, minimisation over permission, generated catalogs)
 
-**2c. Lineage & time travel**
-- [ ] Batch lineage log
-- [ ] Delta time travel demo (point-in-time reconstruction)
+**2c. Provenance & time travel** ✅
+- [x] One `run_id` per run, shared by the event log and every Delta commit (Airflow passes its own run id through)
+- [x] Commit-level provenance: every write stamps run/stage/batch/source into the Delta log via `userMetadata`
+- [x] `ops.lineage` derived from `DESCRIBE HISTORY` across every pipeline table; `LINEAGE_COLUMNS`/`STAGES` load-bearing and documented by the generated dictionary
+- [x] Delta time travel demo (`make timetravel`): point-in-time reconstruction of the SAR candidate list, with the `VACUUM` horizon caveat
+- [x] Concepts note: lineage granularities, how lineage is captured in practice (query logs, OpenLineage, framework metadata, commit metadata), time travel vs backups vs SCD2
+
+Scope note: this is **run/version provenance**, not column-level lineage.
+Capturing that over DataFrame code means walking Spark's logical plan — see
+the backlog item for running the OpenLineage Spark integration, and Phase 3
+where dbt makes column lineage tractable over SQL.
 
 ## Phase 3 — Serving & performance
 
@@ -100,3 +108,4 @@ and replayable by seed.
 - [ ] Evaluate upgrade to Spark 4.x + Delta 4.x (raises minimum Java to 17, adds Java 21 support)
 - [ ] Schema contract evolution policy (allowed changes, versioning, deprecation windows)
 - [ ] Scale-harden evaluation: metrics via distributed joins instead of driver-side collect of quarantined rows (dev-only today, breaks at production volume)
+- [ ] Column-level lineage: run the OpenLineage Spark listener (plan-derived) + Marquez in Compose, and compare captured vs declared vs parsed lineage in the concepts note

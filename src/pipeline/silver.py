@@ -23,6 +23,7 @@ from pyspark.sql import DataFrame, SparkSession, Window
 from pyspark.sql import functions as F
 
 from pipeline.bronze import AUDIT_COLUMNS, load_contract
+from pipeline.lineage import stamp
 
 BALANCE_TOLERANCE = 0.02  # ledger stamps round to 2dp; genuine breaks are >= 50
 
@@ -177,14 +178,21 @@ def process_batch(
     }
     stats["rows_silver"] = stats["rows_in"] - stats["rows_quarantined"]
 
+    source_file = bronze.select("source_file").first()
     for df, path in ((silver, silver_path), (quarantine, quarantine_path)):
-        (
+        writer = (
             df.write.format("delta")
             .mode("overwrite")
             .option("replaceWhere", f"batch_id = '{batch_id}'")
             .partitionBy("batch_id")
-            .save(path)
         )
+        stamp(
+            writer,
+            run_log,
+            "silver_split",
+            batch_id=batch_id,
+            source_file=source_file["source_file"] if source_file else None,
+        ).save(path)
     flagged.unpersist()
 
     if run_log is not None:

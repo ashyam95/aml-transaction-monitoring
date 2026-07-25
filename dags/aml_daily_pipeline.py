@@ -11,6 +11,9 @@ uses; retries are safe because every write is idempotent (partition
 replace / full overwrite). Spark runs in local mode inside the worker
 process — one short-lived session per task.
 
+Airflow's run_id is passed through as the pipeline's run_id, so every event
+and every Delta commit a run makes traces back to the DAG run in the UI.
+
 Paths resolve from AML_PROJECT_DIR (set by docker-compose to the mounted
 repo; defaults to the working directory for local `dags test` runs).
 """
@@ -38,10 +41,19 @@ SAR = str(LAKE / "gold" / "sar_candidates")
 RECONCILIATION = str(LAKE / "gold" / "reconciliation")
 
 
-def _run_log():
+LINEAGE = str(LAKE / "ops" / "lineage")
+
+
+def _run_log(run_id: str | None = None):
+    """One run identity per DAG run, shared by every task in it.
+
+    Airflow's own run_id becomes the pipeline run_id, so an event in the log
+    and a Delta commit made by that run both point back to a specific,
+    inspectable DAG run in the UI.
+    """
     from pipeline.events import RunLog
 
-    return RunLog(LAKE / "events.jsonl")
+    return RunLog(LAKE / "events.jsonl", run_id=run_id)
 
 
 @dag(
@@ -56,7 +68,7 @@ def _run_log():
 )
 def aml_daily_pipeline():
     @task
-    def ingest_bronze(ds: str | None = None) -> dict:
+    def ingest_bronze(ds: str | None = None, run_id: str | None = None) -> dict:
         """Land the day's batch file into Bronze (schema-enforced, idempotent)."""
         from airflow.sdk.exceptions import AirflowSkipException
 
@@ -69,12 +81,12 @@ def aml_daily_pipeline():
 
         spark = build_spark(app_name=f"bronze-{ds}")
         try:
-            return ingest_batch(spark, str(batch_file), BRONZE, CONTRACT, run_log=_run_log())
+            return ingest_batch(spark, str(batch_file), BRONZE, CONTRACT, run_log=_run_log(run_id))
         finally:
             spark.stop()
 
     @task
-    def build_silver(bronze_stats: dict, ds: str | None = None) -> dict:
+    def build_silver(bronze_stats: dict, ds: str | None = None, run_id: str | None = None) -> dict:
         """Quality gates: route the day's rows into Silver or quarantine."""
         from pipeline.session import build_spark
         from pipeline.silver import process_batch, resolve_salt
@@ -91,32 +103,32 @@ def aml_daily_pipeline():
                 contract_path=CONTRACT,
                 registry_path=REGISTRY,
                 salt=resolve_salt(),
-                run_log=_run_log(),
+                run_log=_run_log(run_id),
             )
         finally:
             spark.stop()
 
     @task
-    def detect(silver_stats: dict, ds: str | None = None) -> list[dict]:
+    def detect(silver_stats: dict, ds: str | None = None, run_id: str | None = None) -> list[dict]:
         """Re-run the four AML rules over full Silver history (idempotent overwrite)."""
         from pipeline.detection import run_detection
         from pipeline.session import build_spark
 
         spark = build_spark(app_name=f"detect-{ds}")
         try:
-            return run_detection(spark, SILVER, SAR, DETECTION, run_log=_run_log())
+            return run_detection(spark, SILVER, SAR, DETECTION, run_log=_run_log(run_id))
         finally:
             spark.stop()
 
     @task
-    def reconcile_lake(silver_stats: dict, ds: str | None = None) -> dict:
+    def reconcile_lake(silver_stats: dict, ds: str | None = None, run_id: str | None = None) -> dict:
         """Control totals: bronze = silver + quarantine, rows and amounts."""
         from pipeline.reconciliation import reconcile
         from pipeline.session import build_spark
 
         spark = build_spark(app_name=f"reconcile-{ds}")
         try:
-            rows = reconcile(spark, BRONZE, SILVER, QUARANTINE, RECONCILIATION, run_log=_run_log())
+            rows = reconcile(spark, BRONZE, SILVER, QUARANTINE, RECONCILIATION, run_log=_run_log(run_id))
             broken = [r for r in rows if not (r["rows_ok"] and r["amounts_ok"])]
             if broken:
                 raise ValueError(f"reconciliation broken for batches: {[r['batch_id'] for r in broken]}")
@@ -124,9 +136,23 @@ def aml_daily_pipeline():
         finally:
             spark.stop()
 
+    @task
+    def record_lineage(upstream: list, ds: str | None = None) -> dict:
+        """Refresh ops.lineage from the transaction logs of every written table."""
+        from pipeline.lineage import build_lineage, tables_in
+        from pipeline.session import build_spark
+
+        spark = build_spark(app_name=f"lineage-{ds}")
+        try:
+            tables = tables_in(LAKE)
+            rows = build_lineage(spark, tables, LINEAGE).count()
+            return {"tables": len(tables), "commits": rows}
+        finally:
+            spark.stop()
+
     silver_stats = build_silver(ingest_bronze())
-    detect(silver_stats)
-    reconcile_lake(silver_stats)
+    # Lineage runs last: it reads the commits every other task just made.
+    record_lineage([detect(silver_stats), reconcile_lake(silver_stats)])
 
 
 aml_daily_pipeline()
