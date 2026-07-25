@@ -19,6 +19,7 @@ jobs:
           distribution: temurin
           java-version: "17"
       - run: pip install -r requirements.txt
+      - run: pip install -r requirements-airflow.txt --constraint https://raw.githubusercontent.com/apache/airflow/constraints-3.3.0/constraints-3.11.txt
       - run: ruff check .
       - run: ruff format --check .
       - run: make test PYTHON=python

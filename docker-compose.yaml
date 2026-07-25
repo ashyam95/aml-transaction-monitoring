@@ -1,0 +1,99 @@
+# Local Airflow 3.3 stack — deliberately slimmer than the official reference
+# compose: LocalExecutor on a single node needs no Redis, no Celery workers,
+# no Flower. Services: postgres (metadata), init (migrations), scheduler
+# (also executes tasks under LocalExecutor), dag-processor (separate in
+# Airflow 3), api-server (UI + task execution API).
+#
+#   make airflow-up      # build + start; UI at http://localhost:8080
+#   make airflow-down    # stop and remove
+#
+# Auth: SimpleAuthManager with all-admins — LOCAL DEMO ONLY.
+
+x-airflow-common: &airflow-common
+  build:
+    context: .
+    dockerfile: orchestration/Dockerfile
+    network: host  # lets builds work behind egress proxies; harmless otherwise
+    args:  # pass proxy settings through from the host environment when set
+      - http_proxy
+      - https_proxy
+      - no_proxy
+      - HTTP_PROXY
+      - HTTPS_PROXY
+      - NO_PROXY
+  environment: &airflow-common-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres/airflow
+    AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-apiserver:8080/execution/
+    AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "True"
+    # Our pipeline package + config/data, mounted read-through from the repo.
+    PYTHONPATH: /opt/airflow/project/src
+    AML_PROJECT_DIR: /opt/airflow/project
+    AML_MASKING_SALT: ${AML_MASKING_SALT:-local-demo-salt-not-for-production}
+  volumes:
+    - ./dags:/opt/airflow/dags
+    - ./logs:/opt/airflow/logs
+    - ./src:/opt/airflow/project/src:ro
+    - ./config:/opt/airflow/project/config:ro
+    - ./data:/opt/airflow/project/data
+  user: "${AIRFLOW_UID:-50000}:0"
+  depends_on: &airflow-common-depends
+    postgres:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+    volumes:
+      - postgres-db-volume:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "airflow"]
+      interval: 5s
+      retries: 5
+    restart: always
+
+  airflow-init:
+    <<: *airflow-common
+    command: bash -c "airflow db migrate"
+
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    restart: always
+    depends_on:
+      <<: *airflow-common-depends
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-dag-processor:
+    <<: *airflow-common
+    command: dag-processor
+    restart: always
+    depends_on:
+      <<: *airflow-common-depends
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-apiserver:
+    <<: *airflow-common
+    command: api-server
+    ports:
+      - "8080:8080"
+    restart: always
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/version"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+    depends_on:
+      <<: *airflow-common-depends
+      airflow-init:
+        condition: service_completed_successfully
+
+volumes:
+  postgres-db-volume:

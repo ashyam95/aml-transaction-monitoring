@@ -1,0 +1,132 @@
+"""Daily AML pipeline DAG (Airflow 3.x, TaskFlow / Task SDK style).
+
+One DAG run per simulated banking day: the run's logical date IS the
+batch_id, so Airflow's own backfill machinery replays the month exactly the
+way `python -m pipeline` loops it — but with per-day visibility, retries,
+and run history. `catchup=True` over the simulated January plus
+`max_active_runs=1` processes batches strictly in date order.
+
+Every task is a thin wrapper around the same pipeline functions the CLI
+uses; retries are safe because every write is idempotent (partition
+replace / full overwrite). Spark runs in local mode inside the worker
+process — one short-lived session per task.
+
+Paths resolve from AML_PROJECT_DIR (set by docker-compose to the mounted
+repo; defaults to the working directory for local `dags test` runs).
+"""
+
+from __future__ import annotations
+
+import os
+from datetime import timedelta
+from pathlib import Path
+
+import pendulum
+from airflow.sdk import dag, task
+
+PROJECT = Path(os.environ.get("AML_PROJECT_DIR", "."))
+RAW = PROJECT / "data" / "raw"
+LAKE = PROJECT / "data" / "lake"
+CONTRACT = str(PROJECT / "config" / "schemas" / "bronze_transactions.json")
+REGISTRY = str(PROJECT / "config" / "pii_registry.yaml")
+DETECTION = str(PROJECT / "config" / "detection.yaml")
+
+BRONZE = str(LAKE / "bronze" / "transactions")
+SILVER = str(LAKE / "silver" / "transactions")
+QUARANTINE = str(LAKE / "silver" / "quarantine")
+SAR = str(LAKE / "gold" / "sar_candidates")
+RECONCILIATION = str(LAKE / "gold" / "reconciliation")
+
+
+def _run_log():
+    from pipeline.events import RunLog
+
+    return RunLog(LAKE / "events.jsonl")
+
+
+@dag(
+    schedule="@daily",
+    start_date=pendulum.datetime(2026, 1, 1, tz="UTC"),
+    end_date=pendulum.datetime(2026, 1, 30, tz="UTC"),
+    catchup=True,
+    max_active_runs=1,
+    default_args={"retries": 2, "retry_delay": timedelta(minutes=1)},
+    tags=["aml", "batch"],
+    doc_md=__doc__,
+)
+def aml_daily_pipeline():
+    @task
+    def ingest_bronze(ds: str | None = None) -> dict:
+        """Land the day's batch file into Bronze (schema-enforced, idempotent)."""
+        from airflow.sdk.exceptions import AirflowSkipException
+
+        from pipeline.bronze import ingest_batch
+        from pipeline.session import build_spark
+
+        batch_file = RAW / "batches" / f"batch_{ds}.csv"
+        if not batch_file.exists():
+            raise AirflowSkipException(f"no batch file for {ds} ({batch_file})")
+
+        spark = build_spark(app_name=f"bronze-{ds}")
+        try:
+            return ingest_batch(spark, str(batch_file), BRONZE, CONTRACT, run_log=_run_log())
+        finally:
+            spark.stop()
+
+    @task
+    def build_silver(bronze_stats: dict, ds: str | None = None) -> dict:
+        """Quality gates: route the day's rows into Silver or quarantine."""
+        from pipeline.session import build_spark
+        from pipeline.silver import process_batch, resolve_salt
+
+        spark = build_spark(app_name=f"silver-{ds}")
+        try:
+            return process_batch(
+                spark,
+                batch_id=ds,
+                bronze_path=BRONZE,
+                silver_path=SILVER,
+                quarantine_path=QUARANTINE,
+                accounts_csv=str(RAW / "accounts.csv"),
+                contract_path=CONTRACT,
+                registry_path=REGISTRY,
+                salt=resolve_salt(),
+                run_log=_run_log(),
+            )
+        finally:
+            spark.stop()
+
+    @task
+    def detect(silver_stats: dict, ds: str | None = None) -> list[dict]:
+        """Re-run the four AML rules over full Silver history (idempotent overwrite)."""
+        from pipeline.detection import run_detection
+        from pipeline.session import build_spark
+
+        spark = build_spark(app_name=f"detect-{ds}")
+        try:
+            return run_detection(spark, SILVER, SAR, DETECTION, run_log=_run_log())
+        finally:
+            spark.stop()
+
+    @task
+    def reconcile_lake(silver_stats: dict, ds: str | None = None) -> dict:
+        """Control totals: bronze = silver + quarantine, rows and amounts."""
+        from pipeline.reconciliation import reconcile
+        from pipeline.session import build_spark
+
+        spark = build_spark(app_name=f"reconcile-{ds}")
+        try:
+            rows = reconcile(spark, BRONZE, SILVER, QUARANTINE, RECONCILIATION, run_log=_run_log())
+            broken = [r for r in rows if not (r["rows_ok"] and r["amounts_ok"])]
+            if broken:
+                raise ValueError(f"reconciliation broken for batches: {[r['batch_id'] for r in broken]}")
+            return {"batches": len(rows), "all_ok": True}
+        finally:
+            spark.stop()
+
+    silver_stats = build_silver(ingest_bronze())
+    detect(silver_stats)
+    reconcile_lake(silver_stats)
+
+
+aml_daily_pipeline()
