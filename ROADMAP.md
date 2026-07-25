@@ -53,7 +53,8 @@ milestone updates this file in the same PR — docs move with code.
 - [ ] dbt project over DuckDB (`dbt-duckdb`): staging models over Gold Delta/Parquet, analyst marts (SAR candidate summaries, alerts per rule per day, account risk rollups)
 - [ ] dbt tests on marts + `dbt docs` lineage graph
 - [ ] Analyst query notebook
-- [ ] `docs/performance.md`: broadcast vs shuffle join, salting skewed merchants, partitioning, native-vs-UDF masking benchmark
+- [ ] Standalone Spark cluster in Compose (spark-master + workers, reusing the pipeline image; `SPARK_MASTER` env var flips build_spark from local[2] to cluster mode) — mirrors the cloud split where Airflow submits and a separate Spark service computes
+- [ ] `docs/performance.md`: broadcast vs shuffle join, salting skewed merchants, partitioning, native-vs-UDF masking benchmark — measured on the real cluster via the Spark UI
 - [ ] Parquet source option (`batch_format` knob + Bronze format branch): CSV-vs-parquet ingest benchmark, plus the enforcement contrast (header gate vs embedded-schema comparison) documented in concepts
 - [ ] Data profiling notebook
 
