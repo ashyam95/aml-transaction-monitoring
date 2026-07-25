@@ -8,12 +8,14 @@ import sys
 from pathlib import Path
 
 from pipeline.bronze import ingest_all
+from pipeline.detection import run_detection
 from pipeline.events import RunLog
 from pipeline.session import build_spark
 from pipeline.silver import process_all, resolve_salt
 
 CONTRACT = "config/schemas/bronze_transactions.json"
 REGISTRY = "config/pii_registry.yaml"
+DETECTION = "config/detection.yaml"
 
 
 def main() -> None:
@@ -38,6 +40,13 @@ def main() -> None:
         salt=salt,
         run_log=run_log,
     )
+    detection_stats = run_detection(
+        spark,
+        silver_path=str(lake_dir / "silver" / "transactions"),
+        sar_path=str(lake_dir / "gold" / "sar_candidates"),
+        config_path=DETECTION,
+        run_log=run_log,
+    )
     spark.stop()
 
     rows_in = sum(s["rows_ingested"] for s in bronze_stats)
@@ -47,10 +56,11 @@ def main() -> None:
     for s in silver_stats:
         for reason, count in s["reasons"].items():
             reasons[reason] = reasons.get(reason, 0) + count
+    sar = {s["rule_id"]: s["candidates"] for s in detection_stats}
     print(
         f"Bronze: {rows_in} rows across {len(bronze_stats)} batches | "
         f"Silver: {silver_rows} | Quarantine: {quarantined} {reasons} | "
-        f"zero-loss: {rows_in == silver_rows + quarantined}"
+        f"zero-loss: {rows_in == silver_rows + quarantined} | SAR candidates: {sar}"
     )
 
 

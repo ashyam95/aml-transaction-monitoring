@@ -17,3 +17,4 @@ here, in the same PR — like `ROADMAP.md`, these docs move with the code.
 | [Where dbt fits (ETL vs ELT)](where-dbt-fits.md) | Division of labor between Spark and dbt, and why both appear in this stack |
 | [Quality gates & quarantine](quality-gates-and-quarantine.md) | Named checks, failure reasons, and the DLQ/reject-file family of patterns |
 | [PII masking](pii-masking.md) | Salted hashing, why the salt is a secret key, and the registry-as-config pattern |
+| [Window functions & detection](window-functions-and-detection.md) | Range vs row frames, time-bounded self-joins, and threshold design for AML rules |

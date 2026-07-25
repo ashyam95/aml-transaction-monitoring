@@ -81,6 +81,7 @@ class Simulator:
                 )
 
         labels: list[GroundTruthLabel] = []
+        used_accounts: set[str] = set()
         for name, scenario_config in config.scenarios.items():
             strategy = SCENARIOS.create(name)
             for i in range(scenario_config.count):
@@ -90,9 +91,11 @@ class Simulator:
                     config=config,
                     params=scenario_config.params,
                     rng=rngf.stream(f"scenario:{name}:{i}"),
+                    exclude=used_accounts,
                 )
                 txns.extend(scenario_txns)
                 labels.append(label)
+                used_accounts.update(label.account_ids)
 
         txns = Ledger(accounts).stamp(txns)
         # Captured before corruption: duplicates share the txn_id, and a

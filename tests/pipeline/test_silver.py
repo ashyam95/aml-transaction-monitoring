@@ -4,9 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from pipeline.bronze import ingest_all, ingest_batch, load_contract
-from pipeline.events import RunLog
-from pipeline.silver import process_all, process_batch, resolve_salt
+from pipeline.bronze import ingest_batch, load_contract
+from pipeline.silver import process_batch, resolve_salt
 
 CONTRACT = "config/schemas/bronze_transactions.json"
 REGISTRY = "config/pii_registry.yaml"
@@ -24,36 +23,14 @@ EXPECTED_REASON = {
 
 
 @pytest.fixture(scope="module")
-def run(spark, generated, tmp_path_factory):
-    raw_dir, result = generated
-    root = tmp_path_factory.mktemp("lake")
-    paths = SimpleNamespace(
-        bronze=str(root / "bronze"),
-        silver=str(root / "silver"),
-        quarantine=str(root / "quarantine"),
-        accounts=str(raw_dir / "accounts.csv"),
-        events=root / "events.jsonl",
-    )
-    run_log = RunLog(paths.events)
-    ingest_all(spark, str(raw_dir / "batches"), paths.bronze, CONTRACT, run_log=run_log)
-    stats = process_all(
-        spark,
-        bronze_path=paths.bronze,
-        silver_path=paths.silver,
-        quarantine_path=paths.quarantine,
-        accounts_csv=paths.accounts,
-        contract_path=CONTRACT,
-        registry_path=REGISTRY,
-        salt=SALT,
-        run_log=run_log,
-    )
+def run(spark, lake):
     return SimpleNamespace(
-        paths=paths,
-        stats=stats,
-        result=result,
-        bronze=spark.read.format("delta").load(paths.bronze),
-        silver=spark.read.format("delta").load(paths.silver),
-        quarantine=spark.read.format("delta").load(paths.quarantine),
+        paths=lake.paths,
+        stats=lake.silver_stats,
+        result=lake.result,
+        bronze=spark.read.format("delta").load(lake.paths.bronze),
+        silver=spark.read.format("delta").load(lake.paths.silver),
+        quarantine=spark.read.format("delta").load(lake.paths.quarantine),
     )
 
 

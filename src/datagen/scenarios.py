@@ -28,6 +28,16 @@ def _sample_distinct(rng: np.random.Generator, pool: list[Account], n: int) -> l
     return [pool[int(i)] for i in idx]
 
 
+def _available(pool: list[Account], exclude: set[str] | None) -> list[Account]:
+    """Prefer accounts no other scenario has touched — two scenarios sharing an
+    account contaminate each other's pattern. Falls back to the full pool only
+    when every candidate is taken (tiny worlds)."""
+    if not exclude:
+        return pool
+    free = [a for a in pool if a.account_id not in exclude]
+    return free or pool
+
+
 def _window_start(config: DatagenConfig, rng: np.random.Generator, day_fraction: float = 1.0) -> datetime:
     day_offset = int(rng.integers(0, max(1, int(config.n_days * day_fraction))))
     start_day = config.start_date + timedelta(days=day_offset)
@@ -47,6 +57,7 @@ class ScenarioStrategy(ABC):
         config: DatagenConfig,
         params: dict,
         rng: np.random.Generator,
+        exclude: set[str] | None = None,
     ) -> tuple[list[Transaction], GroundTruthLabel]: ...
 
 
@@ -56,9 +67,9 @@ class StructuringScenario(ScenarioStrategy):
 
     name = "structuring"
 
-    def inject(self, scenario_id, accounts, config, params, rng):
+    def inject(self, scenario_id, accounts, config, params, rng, exclude=None):
         mules = [a for a in accounts if a.persona == "dormant_mule"]
-        target = _pick(rng, mules or accounts)
+        target = _pick(rng, _available(mules or accounts, exclude))
 
         k = int(rng.integers(params["min_txns"], params["max_txns"] + 1))
         lo, hi = params["amount_band"]
@@ -111,9 +122,9 @@ class LayeringScenario(ScenarioStrategy):
 
     name = "layering"
 
-    def inject(self, scenario_id, accounts, config, params, rng):
+    def inject(self, scenario_id, accounts, config, params, rng, exclude=None):
         depth = int(rng.integers(params["min_depth"], params["max_depth"] + 1))
-        chain = _sample_distinct(rng, _quiet_pool(accounts), depth + 1)
+        chain = _sample_distinct(rng, _available(_quiet_pool(accounts), exclude), depth + 1)
         depth = len(chain) - 1  # pool may be smaller than requested
         lo, hi = params["forward_fraction"]
         p_lo, p_hi = params["placement_band"]
@@ -190,9 +201,14 @@ class VelocityBurstScenario(ScenarioStrategy):
 
     name = "velocity_burst"
 
-    def inject(self, scenario_id, accounts, config, params, rng):
-        quiet = [a for a in accounts if a.persona in ("casual_user", "salaried_worker")] or accounts
-        target = _pick(rng, quiet)
+    def inject(self, scenario_id, accounts, config, params, rng, exclude=None):
+        # Casual users only: the scenario's premise is a QUIET account suddenly
+        # flooding. A salaried worker's baseline (daily debits + payday) is
+        # noisy enough that a 5x-baseline rule legitimately may not fire —
+        # which would make the ground truth claim something detection can't
+        # honestly deliver.
+        quiet = [a for a in accounts if a.persona == "casual_user"] or accounts
+        target = _pick(rng, _available(quiet, exclude))
         b_lo, b_hi = params["burst_txns"]
         n = int(rng.integers(b_lo, b_hi + 1))
         burst_hours = int(params["burst_hours"])
@@ -240,12 +256,14 @@ class DrainingScenario(ScenarioStrategy):
 
     name = "draining"
 
-    def inject(self, scenario_id, accounts, config, params, rng):
+    def inject(self, scenario_id, accounts, config, params, rng, exclude=None):
         # Mules only when available: their near-zero background spending can't
         # eat the drain's small buffer the way a casual user's month of
         # spending can (which would overdraw — and drop — the drain transfer).
         mules = [a for a in accounts if a.persona == "dormant_mule"]
-        target = _pick(rng, mules or _quiet_pool(accounts))
+        target = _pick(
+            rng, _available(mules, exclude) if mules else _available(_quiet_pool(accounts), exclude)
+        )
         a_lo, a_hi = params["accumulation_txns"]
         k = int(rng.integers(a_lo, a_hi + 1))
         amt_lo, amt_hi = params["accumulation_amount_band"]
