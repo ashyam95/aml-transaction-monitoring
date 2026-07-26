@@ -57,6 +57,11 @@ x-airflow-common: &airflow-common
       condition: service_healthy
     spark-master:
       condition: service_started
+    # The worker too: a master with no workers accepts the application and
+    # never schedules it, so a cold `docker compose run` would hang rather
+    # than fail.
+    spark-worker:
+      condition: service_started
 
 # Standalone Spark cluster. Both roles run from the Spark distribution that
 # ships inside pyspark (site-packages/pyspark/bin/spark-class), so the cluster
@@ -118,10 +123,17 @@ services:
       <<: *spark-common-env
       # Bounded on purpose: an unbounded worker claims every core on the host
       # and starves the scheduler and Postgres sharing it.
+      #
+      # Keep SPARK_WORKER_MEMORY at or above spark.executor.memory (1g by
+      # default). Below it the master can never place an executor: the
+      # application sits registered with zero executors and every task hangs,
+      # with nothing in the logs naming the cause.
       SPARK_WORKER_CORES: "${SPARK_WORKER_CORES:-2}"
       SPARK_WORKER_MEMORY: "${SPARK_WORKER_MEMORY:-2g}"
     ports:
-      - "8082:8081"   # worker UI
+      # A range, not a fixed port: `docker compose up --scale spark-worker=3`
+      # fails to allocate if every replica wants the same host port.
+      - "8082-8091:8081"   # worker UIs
     depends_on:
       spark-master:
         condition: service_started

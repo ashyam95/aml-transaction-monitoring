@@ -58,9 +58,9 @@ def built(lake, detected, tmp_path_factory):
     target = tmp_path_factory.mktemp("dbt")
     # Reconciliation is a source for the data-quality mart.
     from pipeline.reconciliation import reconcile
-    from pipeline.session import build_spark
+    from pipeline.session import LOCAL_MASTER, build_spark
 
-    spark = build_spark(app_name="dbt-fixture")
+    spark = build_spark(app_name="dbt-fixture", master=LOCAL_MASTER)  # hermetic; see tests/conftest.py
     reconcile(
         spark,
         bronze_path=lake.paths.bronze,

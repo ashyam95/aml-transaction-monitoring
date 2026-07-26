@@ -7,11 +7,16 @@ the pipeline differs. That split is the whole point: the same functions the CLI
 calls are the ones the DAG calls are the ones the cluster runs.
 
 Cluster mode adds one requirement local mode does not have: executors open a
-connection *back* to the driver, so the driver has to advertise a hostname they
-can resolve. Inside Compose that is the driver's service name. Without it the
-application registers and then waits forever for executors that cannot dial home
-— a hang, not an error, which is why it is worth encoding rather than
-remembering.
+connection *back* to the driver, so the driver must bind where they can reach
+it. Without that the application registers and then waits forever for executors
+that cannot dial home — a hang, not an error, which is why it is encoded here
+rather than remembered.
+
+The driver's *advertised* host is deliberately left to Spark, which picks the
+container's own routable IP. Pinning it to a Compose service name would break
+`docker compose run`: a one-off container does not own that alias, so executors
+would dial the long-running service instead. `SPARK_DRIVER_HOST` overrides it
+for deployments that genuinely need a fixed name.
 """
 
 from __future__ import annotations
