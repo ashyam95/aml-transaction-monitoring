@@ -68,6 +68,20 @@ def test_detection_rules_and_thresholds_are_documented(rendered):
     assert "min_txns" in gold and "dormancy_days" in gold
 
 
+def test_nullability_documented_matches_what_silver_enforces(rendered):
+    """The dictionary may only claim a rule the pipeline actually applies."""
+    bronze = catalog.section(rendered, "bronze.transactions")
+    for column in catalog.load_contract(CONTRACT):
+        row = next(line for line in bronze.splitlines() if line.startswith(f"| `{column['name']}` |"))
+        if not column["nullable"]:
+            assert "required" in row and "unless" not in row
+        elif "required_unless" in column:
+            exemption = column["required_unless"]
+            assert f"required unless `{exemption['column']}` = `{exemption['equals']}`" in row
+        else:
+            assert "optional" in row
+
+
 def test_lineage_table_and_stages_are_documented(rendered):
     ops = catalog.section(rendered, "ops.lineage")
     for column, meaning in LINEAGE_COLUMNS.items():

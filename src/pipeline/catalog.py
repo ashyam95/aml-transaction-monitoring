@@ -78,14 +78,23 @@ def _table(header: list[str], rows: list[list[str]]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _requirement(col: dict) -> str:
+    """How Silver's `required_null` check treats this column — see silver._required_null."""
+    if not col["nullable"]:
+        return "required"
+    exemption = col.get("required_unless")
+    if exemption:
+        return f"required unless `{exemption['column']}` = `{exemption['equals']}`"
+    return "optional"
+
+
 def _bronze_section(contract: list[dict], masked: set[str]) -> str:
     rows = [
         [
             f"`{col['name']}`",
             "string *(raw)*",
             RESTRICTED if col["name"] in masked else INTERNAL,
-            f"declared `{col['type']}` in the contract; "
-            + ("required" if not col["nullable"] else "optional"),
+            f"declared `{col['type']}` in the contract; {_requirement(col)}",
         ]
         for col in contract
     ]

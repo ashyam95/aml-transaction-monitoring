@@ -1,8 +1,9 @@
 from datetime import timedelta
+from itertools import pairwise
 
 import pytest
 
-from datagen.accounts import build_accounts
+from datagen.customers import build_population
 from datagen.rng import RngFactory
 from datagen.scenarios import SCENARIOS
 
@@ -10,7 +11,7 @@ from datagen.scenarios import SCENARIOS
 @pytest.fixture
 def injection(small_config):
     rngf = RngFactory(small_config.seed)
-    accounts = build_accounts(small_config, rngf)
+    accounts = build_population(small_config, rngf).accounts
     scenario = SCENARIOS.create("structuring")
     params = small_config.scenarios["structuring"].params
     txns, label = scenario.inject(
@@ -58,7 +59,7 @@ def test_label_covers_exactly_the_injected_txns(injection):
 
 def _inject(name, small_config, scenario_index=0):
     rngf = RngFactory(small_config.seed)
-    accounts = build_accounts(small_config, rngf)
+    accounts = build_population(small_config, rngf).accounts
     return SCENARIOS.create(name).inject(
         scenario_id=f"{name}-{scenario_index}",
         accounts=accounts,
@@ -84,12 +85,12 @@ class TestLayering:
     def test_each_hop_forwards_band_fraction_of_what_it_received(self, small_config):
         txns, _ = _inject("layering", small_config)
         lo, hi = small_config.scenarios["layering"].params["forward_fraction"]
-        for prev, hop in zip(txns, txns[1:]):
+        for prev, hop in pairwise(txns):
             assert lo <= hop.amount / prev.amount <= hi
 
     def test_chain_is_connected_through_distinct_accounts(self, small_config):
         txns, label = _inject("layering", small_config)
-        for prev, hop in zip(txns, txns[1:]):
+        for prev, hop in pairwise(txns):
             assert hop.orig_account == prev.dest_account
         chain = [t.dest_account for t in txns[:-1]]
         assert len(set(chain)) == len(chain)
@@ -98,7 +99,7 @@ class TestLayering:
     def test_hops_are_fast_and_ordered(self, small_config):
         txns, _ = _inject("layering", small_config)
         max_delay = small_config.scenarios["layering"].params["max_hop_delay_minutes"]
-        for prev, hop in zip(txns, txns[1:]):
+        for prev, hop in pairwise(txns):
             gap = (hop.event_ts - prev.event_ts).total_seconds()
             assert 0 < gap <= max_delay * 60
 
@@ -161,7 +162,7 @@ class TestDraining:
         # can't be eaten before the drain executes; a casual user's month of
         # spending can — and did, in a full-scale run — overdraw the drain.
         rngf = RngFactory(small_config.seed)
-        accounts = build_accounts(small_config, rngf)
+        accounts = build_population(small_config, rngf).accounts
         personas = {a.account_id: a.persona for a in accounts}
         for i in range(5):
             txns, _ = _inject("draining", small_config, scenario_index=i)

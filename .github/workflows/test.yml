@@ -18,6 +18,12 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      # Spark resolves the Delta jars from Maven on first session; caching them
+      # removes a per-run network dependency and ~30s of startup.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.ivy2
+          key: ivy2-${{ hashFiles('requirements-pipeline.txt') }}
       - run: pip install -r requirements.txt
       - run: pip install -r requirements-airflow.txt --constraint https://raw.githubusercontent.com/apache/airflow/constraints-3.3.0/constraints-3.11.txt
       - run: ruff check .

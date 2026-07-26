@@ -41,7 +41,17 @@ timetravel:
 # --- Orchestration (Airflow 3.3 via Docker Compose) ---
 # AIRFLOW_UID must match the host user or mounted-volume writes fail with
 # TASK_WRITE_FAILED (the classic Airflow-in-Docker permissions trap).
+# The masking salt is never defaulted (see docker-compose.yaml); fail here with
+# a usable message rather than inside a task run.
+define require_salt
+	@[ -n "$$AML_MASKING_SALT" ] || { \
+		echo 'ERROR: AML_MASKING_SALT is not set. Generate one, then re-run:'; \
+		echo '  export AML_MASKING_SALT=$$(python3 -c "import secrets; print(secrets.token_hex(32))")'; \
+		exit 1; }
+endef
+
 airflow-up:
+	$(require_salt)
 	AIRFLOW_UID=$$(id -u) docker compose up -d --build
 	@echo "Airflow UI: http://localhost:8080 (local demo auth: any user is admin)"
 	@echo "Unpause 'aml_daily_pipeline' to replay the simulated month as a backfill."
@@ -51,4 +61,5 @@ airflow-down:
 
 # Run one simulated day end-to-end inside the container without the scheduler
 airflow-test-day:
+	$(require_salt)
 	AIRFLOW_UID=$$(id -u) docker compose run --rm airflow-scheduler airflow dags test aml_daily_pipeline $${DS:-2026-01-05}

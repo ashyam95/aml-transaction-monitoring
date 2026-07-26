@@ -1,12 +1,14 @@
 {
-  "description": "Neutral contract between the data generator and the pipeline. Bronze enforces column names and order exactly; declared types are applied in Silver, where cast failures route to quarantine.",
+  "description": "Neutral contract between the data generator and the pipeline. Bronze enforces column names and order exactly; declared types are applied in Silver, where cast failures route to quarantine. Nullability is enforced in Silver as well: a column with \"nullable\": false must be present on every row, and \"required_unless\" marks a column that is required except for one transaction type (a CASH_IN has no origin; a CASH_OUT has no destination).",
   "columns": [
     {"name": "txn_id", "type": "string", "nullable": false},
     {"name": "event_ts", "type": "timestamp", "nullable": false},
     {"name": "txn_type", "type": "string", "nullable": false},
     {"name": "amount", "type": "double", "nullable": false},
-    {"name": "orig_account", "type": "string", "nullable": true},
-    {"name": "dest_account", "type": "string", "nullable": true},
+    {"name": "orig_account", "type": "string", "nullable": true,
+     "required_unless": {"column": "txn_type", "equals": "CASH_IN"}},
+    {"name": "dest_account", "type": "string", "nullable": true,
+     "required_unless": {"column": "txn_type", "equals": "CASH_OUT"}},
     {"name": "orig_name", "type": "string", "nullable": true},
     {"name": "dest_name", "type": "string", "nullable": true},
     {"name": "orig_balance_before", "type": "double", "nullable": true},

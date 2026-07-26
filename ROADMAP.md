@@ -99,8 +99,21 @@ and replayable by seed.
 - [ ] "Show the code" links from each visual stage to the source that ran
 - [ ] `make ui` Docker Compose target
 
+**2d. Full-project audit fixes** ✅
+- [x] Contract nullability is enforced, not decorative: `required_null` is derived from the schema contract (`nullable` + a new `required_unless`), closing a gap where `txn_type`/`channel`/`currency` were declared required and never checked
+- [x] Reproducibility pins tightened — numpy and pandas pinned exactly, like Faker, since NumPy does not guarantee `Generator` stream stability across releases
+- [x] Airflow image installs only `requirements-pipeline.txt` under Airflow's constraints, with `pip check` — no test runner or generator in a runtime image, and no fight with Airflow's own numpy/pandas pins
+- [x] Compose no longer defaults `AML_MASKING_SALT`; the orchestrated path fails fast like the CLI
+- [x] Evaluation fails loud on an answer-key scenario type no rule scores, mirroring the corruption-type behaviour
+- [x] Dead code removed (`TXN_TYPES`/`CHANNELS`, the `accounts.py` shim), bugbear lint added, CI caches the Delta jars, stale Phase-1 doc claims corrected
+
+Not fixed here, deliberately: SAR evidence windows span all matching rows per
+account rather than the window that fired (see below) — a behaviour change that
+deserves its own review.
+
 ## Backlog (unscheduled)
 
+- [ ] SAR evidence windows: `_candidates()` reports global min/max `event_ts` per account, so an account matching twice weeks apart gets one alert with a misleadingly wide window — emit one candidate per triggering window
 - [ ] "Bad file day" writer-level corruption (truncated/garbled batch files)
 - [ ] Stable per-account salary amounts
 - [ ] Cross-account structuring scenario (spread over one customer's accounts) + matching detection

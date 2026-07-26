@@ -16,8 +16,18 @@ RUN update-ca-certificates \
 ENV JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 
 USER airflow
-COPY requirements.txt /tmp/requirements.txt
-RUN pip install --no-cache-dir -r /tmp/requirements.txt
+# Only the pipeline's runtime deps — not the dev set. Installing the full
+# requirements.txt here would put pytest, ruff, and the data generator in a
+# runtime image, and would fight Airflow's own pins (3.3.0 constrains
+# numpy==1.26.4, pandas==2.1.4). Resolving against Airflow's constraints makes
+# any future overlap fail at build time instead of at DAG-run time; `pip check`
+# then proves the resulting environment is internally consistent.
+ARG AIRFLOW_VERSION=3.3.0
+ARG PYTHON_VERSION=3.11
+COPY requirements-pipeline.txt /tmp/requirements-pipeline.txt
+RUN pip install --no-cache-dir -r /tmp/requirements-pipeline.txt \
+      --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-${AIRFLOW_VERSION}/constraints-${PYTHON_VERSION}.txt" \
+    && pip check
 
 # Bake the Delta jars into pyspark's jar dir: build_spark() detects them and
 # skips the Ivy fetch entirely, so Spark sessions start offline and fast.

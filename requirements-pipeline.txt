@@ -1,0 +1,15 @@
+# Runtime dependencies of the pipeline itself — what a machine needs to *run*
+# Bronze -> Silver -> Gold, and nothing else. The Airflow image installs only
+# this file: no test runner, no linter, no data generator.
+#
+# Deliberately free of numpy/pandas. Airflow pins those itself (3.3.0 constrains
+# numpy==1.26.4, pandas==2.1.4), and installing the full dev set on top of the
+# Airflow image would either fight those pins or silently replace them. The DAG
+# imports bronze/silver/detection/reconciliation/lineage/events/session, none of
+# which touch pandas — only evaluation.py does, and that runs on the host.
+#
+# Spark needs a JVM (Java 17). Install into a virtualenv: the Debian system
+# setuptools breaks pyspark's sdist build (install_layout bug).
+pyspark>=3.5,<3.6
+delta-spark==3.3.2
+PyYAML>=6.0

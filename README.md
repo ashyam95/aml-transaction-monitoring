@@ -36,9 +36,16 @@ reproducibility — each grounded in the actual code here.
 | make | any | drives all workflows |
 | Network on first run | — | Spark fetches the Delta Lake jars from Maven Central once (cached in `~/.ivy2`) |
 
-Version pins worth knowing (see `requirements.txt`): **PySpark 3.5.x** pairs
-with **delta-spark 3.3.x** (Delta 4.x targets Spark 4.x — upgrade tracked in
-the roadmap backlog). Faker and ruff are pinned exactly for reproducibility.
+Version pins worth knowing: **PySpark 3.5.x** pairs with **delta-spark 3.3.x**
+(Delta 4.x targets Spark 4.x — upgrade tracked in the roadmap backlog).
+`numpy`, `pandas`, and `Faker` are pinned *exactly*, because every generated
+value comes from them and neither NumPy's `Generator` nor Faker guarantees an
+identical stream across releases — an unpinned upgrade would silently change
+the dataset while every test stayed green.
+
+Dependencies are split: `requirements-pipeline.txt` is what a machine needs to
+*run* the pipeline (Spark, Delta, PyYAML — the Airflow image installs only
+this), and `requirements.txt` adds the generator and the tooling on top.
 
 ## Setup
 
@@ -81,10 +88,15 @@ pipeline twice, then `make timetravel` to reconstruct the earlier alert list
 ### Orchestrated (Airflow 3.3 + Docker)
 
 ```bash
+export AML_MASKING_SALT=$(python -c "import secrets; print(secrets.token_hex(32))")
 make airflow-up        # builds the image, starts the stack; UI at http://localhost:8080
 make airflow-test-day  # run one simulated day end-to-end inside the container
 make airflow-down
 ```
+
+The stack refuses to start without `AML_MASKING_SALT` — deliberately, so the
+container path can't quietly mask with a committed default while the policy in
+[`docs/governance.md`](docs/governance.md) says the salt is always supplied.
 
 The `aml_daily_pipeline` DAG runs one dated run per simulated banking day
 (logical date = batch_id); unpausing it replays the whole month as an
