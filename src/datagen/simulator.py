@@ -30,11 +30,38 @@ class SimulationResult:
     processing_dates: dict[str, object]
 
 
+class LabelIntegrityError(RuntimeError):
+    """The answer key references a transaction that is not in the data."""
+
+
+def verify_labels(txns: list[Transaction], labels: list[GroundTruthLabel]) -> None:
+    """Every labelled transaction must exist, or the answer key is a lie.
+
+    The Ledger drops overdrawing transactions, and labels are written before it
+    runs. Without this check a dropped scenario transaction leaves ground truth
+    asserting an event that never happened, and evaluation scores the detector
+    as missing something it could not see. Failing loudly here is the whole
+    point: a quietly wrong answer key invalidates every measurement built on it.
+    """
+    generated = {txn.txn_id for txn in txns}
+    for label in labels:
+        missing = [txn_id for txn_id in label.txn_ids if txn_id not in generated]
+        if missing:
+            raise LabelIntegrityError(
+                f"{label.scenario_id} ({label.scenario_type}) references transactions absent "
+                f"from the generated data: {missing}. A scenario transaction was dropped — "
+                "most likely an overdraft — so the answer key would claim an event that "
+                "never occurred."
+            )
+
+
 class Ledger:
     """Stamps internally consistent before/after balances in timestamp order.
 
     Outbound transactions that would overdraw the account are dropped — an
-    account cannot spend money it does not have.
+    account cannot spend money it does not have. Transactions carrying an
+    `amount_fraction` are sized here instead: they take that share of the
+    balance actually on hand, so they can never overdraw.
     """
 
     def __init__(self, accounts: list[Account]):
@@ -44,6 +71,9 @@ class Ledger:
         kept = []
         for txn in sorted(txns, key=lambda t: (t.event_ts, t.txn_id)):
             orig, dest = txn.orig_account, txn.dest_account
+            if txn.amount_fraction is not None and orig is not None:
+                # Resolved before the overdraft check, which it therefore passes.
+                txn.amount = round(txn.amount_fraction * self._balances[orig], 2)
             if orig is not None:
                 if self._balances[orig] < txn.amount:
                     continue
@@ -99,6 +129,7 @@ class Simulator:
                 used_accounts.update(label.account_ids)
 
         txns = Ledger(accounts).stamp(txns)
+        verify_labels(txns, labels)
         # Captured before corruption: duplicates share the txn_id, and a
         # mutated event_ts must not move a row to a different batch file.
         processing_dates = {t.txn_id: t.event_ts.date() for t in txns}

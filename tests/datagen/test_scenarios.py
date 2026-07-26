@@ -150,12 +150,22 @@ class TestDraining:
         assert drain.txn_type == "TRANSFER"
         assert max(t.event_ts for t in accumulation) < drain.event_ts
 
-    def test_drain_takes_band_fraction_of_known_balance(self, small_config):
+    def test_drain_carries_a_share_rather_than_a_predicted_amount(self, small_config):
+        """At injection the drain has no amount — only the share it will take.
+
+        The balance when it lands is still being changed by background activity,
+        so predicting a sum here is guessing. It used to guess too high, the
+        Ledger dropped the drain as an overdraft, and the label survived to
+        claim a transaction that was never written. The Ledger now resolves the
+        share against the real balance (see test_ground_truth_integrity.py).
+        """
         txns, label = _inject("draining", small_config)
         lo, hi = small_config.scenarios["draining"].params["drain_fraction"]
-        accumulation, drain = txns[:-1], txns[-1]
-        available = label.params["opening_balance"] + sum(t.amount for t in accumulation)
-        assert lo - 0.001 <= drain.amount / available <= hi + 0.001
+        drain = txns[-1]
+
+        assert drain.amount is None, "the drain must not predict an amount"
+        assert lo - 0.001 <= drain.amount_fraction <= hi + 0.001
+        assert label.params["drain_fraction"] == pytest.approx(drain.amount_fraction)
 
     def test_targets_a_dormant_mule_when_available(self, small_config):
         # Mules have near-zero background spending, so the drain's 1-4% buffer

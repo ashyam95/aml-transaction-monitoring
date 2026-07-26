@@ -72,6 +72,11 @@ class Transaction:
     dest_name: Optional[str]
     channel: str
     currency: str = "USD"
+    # Set instead of `amount` when the value is "a share of whatever the account
+    # holds at that moment" — a drain empties an account, it does not transfer a
+    # sum decided weeks earlier. The Ledger resolves it into `amount`; it is
+    # internal to generation and never reaches TXN_COLUMNS.
+    amount_fraction: Optional[float] = None
     # Stamped by the Ledger after all stages have emitted their transactions.
     orig_balance_before: Optional[float] = None
     orig_balance_after: Optional[float] = None
