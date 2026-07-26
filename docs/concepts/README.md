@@ -21,4 +21,5 @@ here, in the same PR — like `ROADMAP.md`, these docs move with the code.
 | [Reconciliation & evaluation](reconciliation-and-evaluation.md) | Control totals, sealed answer keys, and two-way precision |
 | [Orchestration](orchestration.md) | Why pipelines need a conductor; logical dates, backfills, and retry-safety |
 | [Data governance](data-governance.md) | Policy vs mechanism, minimisation over permission, and why the data dictionary is generated |
+| [Spark: local vs cluster](spark-local-vs-cluster.md) | Driver/executor topology, the three things that break when executors leave the process, and what standalone doesn't give you |
 | [Lineage & time travel](lineage-and-time-travel.md) | The four granularities of lineage, how it's captured in practice, and reconstructing a table as it was |

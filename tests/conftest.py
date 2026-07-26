@@ -28,9 +28,12 @@ def pipeline_test_config() -> dict:
 
 @pytest.fixture(scope="session")
 def spark():
-    from pipeline.session import build_spark
+    from pipeline.session import LOCAL_MASTER, build_spark
 
-    spark = build_spark(app_name="pipeline-tests")
+    # Pinned local on purpose: an exported SPARK_MASTER would otherwise send the
+    # suite to a cluster whose workers cannot see pytest's tmp directories, and
+    # the failure would look like a pipeline bug rather than an environment one.
+    spark = build_spark(app_name="pipeline-tests", master=LOCAL_MASTER)
     yield spark
     spark.stop()
 

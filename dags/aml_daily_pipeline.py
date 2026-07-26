@@ -8,8 +8,9 @@ and run history. `catchup=True` over the simulated January plus
 
 Every task is a thin wrapper around the same pipeline functions the CLI
 uses; retries are safe because every write is idempotent (partition
-replace / full overwrite). Spark runs in local mode inside the worker
-process — one short-lived session per task.
+replace / full overwrite). Each task opens one short-lived Spark session:
+against the standalone cluster when SPARK_MASTER is set (the default inside
+the Compose stack), otherwise local[2] in the task process itself.
 
 Airflow's run_id is passed through as the pipeline's run_id, so every event
 and every Delta commit a run makes traces back to the DAG run in the UI.
