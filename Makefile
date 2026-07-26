@@ -23,8 +23,10 @@ lint:
 docs:
 	PYTHONPATH=src $(PYTHON) -m pipeline.catalog
 
+# CONFIG selects the world size: the default ~41k-row dataset, or
+# config/datagen.stress.yaml for ~2.2M rows (see that file for the cost).
 datagen:
-	PYTHONPATH=src $(PYTHON) -m datagen config/datagen.yaml
+	PYTHONPATH=src $(PYTHON) -m datagen $${CONFIG:-config/datagen.yaml}
 
 # Ephemeral salt per invocation unless AML_MASKING_SALT is set in the
 # environment (set a stable one to compare masked values across runs).

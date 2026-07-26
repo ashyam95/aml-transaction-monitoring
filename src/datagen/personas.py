@@ -8,6 +8,7 @@ from typing import ClassVar
 
 import numpy as np
 
+from datagen.counterparties import Counterparties
 from datagen.models import Account, Transaction
 from datagen.registry import Registry
 
@@ -42,7 +43,7 @@ class PersonaStrategy(ABC):
         self,
         account: Account,
         day: date,
-        counterparties: list[Account],
+        counterparties: Counterparties,
         rng: np.random.Generator,
     ) -> list[Transaction]: ...
 
@@ -71,7 +72,7 @@ class SalariedWorker(PersonaStrategy):
     def daily_transactions(self, account, day, counterparties, rng):
         txns = []
         if day.day == 1:  # payday: one large inbound salary credit
-            employer = _pick(rng, counterparties)
+            employer = counterparties.pick(rng)
             txns.append(
                 Transaction(
                     txn_id=_txn_id(rng),
@@ -87,7 +88,7 @@ class SalariedWorker(PersonaStrategy):
             )
         for _ in range(int(rng.poisson(2.2))):
             txn_type = _pick(rng, ["PAYMENT", "PAYMENT", "DEBIT", "CASH_OUT"])
-            txns.append(self._outbound(account, _pick(rng, counterparties), day, rng, txn_type, 3.4, 0.7))
+            txns.append(self._outbound(account, counterparties.pick(rng), day, rng, txn_type, 3.4, 0.7))
         return txns
 
 
@@ -101,7 +102,7 @@ class SmallMerchant(PersonaStrategy):
     def daily_transactions(self, account, day, counterparties, rng):
         txns = []
         for _ in range(int(rng.poisson(15))):  # the skewed inbound keys
-            customer = _pick(rng, counterparties)
+            customer = counterparties.pick(rng)
             txns.append(
                 Transaction(
                     txn_id=_txn_id(rng),
@@ -116,7 +117,7 @@ class SmallMerchant(PersonaStrategy):
                 )
             )
         if rng.random() < 0.25:  # periodic supplier payout
-            txns.append(self._outbound(account, _pick(rng, counterparties), day, rng, "TRANSFER", 6.5, 0.5))
+            txns.append(self._outbound(account, counterparties.pick(rng), day, rng, "TRANSFER", 6.5, 0.5))
         return txns
 
 
@@ -131,7 +132,7 @@ class CasualUser(PersonaStrategy):
         txns = []
         for _ in range(int(rng.poisson(0.7))):
             txn_type = _pick(rng, ["PAYMENT", "CASH_OUT"])
-            txns.append(self._outbound(account, _pick(rng, counterparties), day, rng, txn_type, 3.2, 0.9))
+            txns.append(self._outbound(account, counterparties.pick(rng), day, rng, txn_type, 3.2, 0.9))
         return txns
 
 
@@ -145,5 +146,5 @@ class DormantMule(PersonaStrategy):
     def daily_transactions(self, account, day, counterparties, rng):
         txns = []
         for _ in range(int(rng.poisson(0.05))):
-            txns.append(self._outbound(account, _pick(rng, counterparties), day, rng, "PAYMENT", 2.5, 0.6))
+            txns.append(self._outbound(account, counterparties.pick(rng), day, rng, "PAYMENT", 2.5, 0.6))
         return txns

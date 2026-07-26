@@ -84,6 +84,12 @@ where dbt makes column lineage tractable over SQL.
 - [x] Verified for real: worker registered (2 cores / 2 GiB), a full DAG day ran as five separate applications on the cluster (bronze, silver, reconcile, detect, lineage), reading and writing Delta through the shared mount
 - [x] Concepts note: driver/executor topology, the three failure modes, and what standalone lacks vs YARN/K8s
 
+**3c-prep. Scale the generator** ✅
+- [x] Counterparty selection is O(1) per draw instead of an O(n²) dict of lists — the wall that made a large world impossible (400M references at 20k accounts)
+- [x] Byte-identical output, proven by a new checked-in dataset fingerprint rather than asserted
+- [x] `config/datagen.stress.yaml`: 1,821,174 rows from 10,000 accounts over 90 days (44x the default), measured at 168s / 2.8 GB peak
+- [x] `make datagen CONFIG=...` selects the world size
+
 **3c. Performance, measured**
 - [ ] `docs/performance.md`: broadcast vs shuffle join, salting skewed merchants, partitioning, native-vs-UDF masking benchmark — measured on the real cluster via the Spark UI
 - [ ] Parquet source option (`batch_format` knob + Bronze format branch): CSV-vs-parquet ingest benchmark, plus the enforcement contrast (header gate vs embedded-schema comparison) documented in concepts
@@ -148,5 +154,6 @@ currently produce.
 - [ ] `datagen.dev.yaml` / `datagen.full.yaml` / `datagen.stress.yaml` profiles
 - [ ] Evaluate upgrade to Spark 4.x + Delta 4.x (raises minimum Java to 17, adds Java 21 support)
 - [ ] Schema contract evolution policy (allowed changes, versioning, deprecation windows)
+- [ ] Streaming generator writer: the simulator holds every Transaction in memory and materialises one DataFrame (~1.5 GB per million rows), so ~5M rows is the ceiling on a 15 GB machine. Writing per-day and discarding needs the Ledger's global timestamp ordering and the corruption pass reworked — a real redesign, not a tweak
 - [ ] Scale-harden evaluation: metrics via distributed joins instead of driver-side collect of quarantined rows (dev-only today, breaks at production volume)
 - [ ] Column-level lineage: run the OpenLineage Spark listener (plan-derived) + Marquez in Compose, and compare captured vs declared vs parsed lineage in the concepts note

@@ -2,6 +2,7 @@ from datetime import date
 
 import pytest
 
+from datagen.counterparties import pools as counterparty_pools
 from datagen.customers import build_population
 from datagen.personas import PERSONAS
 from datagen.rng import RngFactory
@@ -23,7 +24,8 @@ def world(small_config):
 def txns_for(persona_name, day, world):
     config, rngf, accounts = world
     acct = next(a for a in accounts if a.persona == persona_name)
-    others = [a for a in accounts if a.account_id != acct.account_id]
+    # The same pool the simulator builds — index-addressed, never materialised.
+    others = counterparty_pools(accounts)[acct.account_id]
     persona = PERSONAS.create(persona_name)
     rng = rngf.stream(f"background:{acct.account_id}:{day.isoformat()}")
     return acct, persona.daily_transactions(acct, day, others, rng)

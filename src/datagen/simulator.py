@@ -9,6 +9,7 @@ import pandas as pd
 
 from datagen.config import DatagenConfig
 from datagen.corruption import CORRUPTIONS
+from datagen.counterparties import pools as counterparty_pools
 from datagen.customers import build_population
 from datagen.models import TXN_COLUMNS, Account, CorruptionRecord, Customer, GroundTruthLabel, Transaction
 from datagen.personas import PERSONAS
@@ -67,7 +68,7 @@ class Simulator:
         population = build_population(config, rngf)
         accounts = population.accounts
         personas = {name: PERSONAS.create(name) for name in config.persona_mix}
-        others = {a.account_id: [c for c in accounts if c.account_id != a.account_id] for a in accounts}
+        others = counterparty_pools(accounts)
 
         txns: list[Transaction] = []
         for day_offset in range(config.n_days):
