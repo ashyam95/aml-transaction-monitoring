@@ -105,6 +105,15 @@ The stack refuses to start without `AML_MASKING_SALT` — deliberately, so the
 container path can't quietly mask with a committed default while the policy in
 [`docs/governance.md`](docs/governance.md) says the salt is always supplied.
 
+`make airflow-up` also starts a **standalone Spark cluster** (master + worker),
+and the Airflow tasks submit to it — `SPARK_MASTER` is what flips
+`build_spark` from `local[2]` to cluster mode, with no code change. Master UI at
+http://localhost:8081, worker UI at http://localhost:8082. To run in-container
+work locally instead, start with `SPARK_MASTER= make airflow-up`. Worker size is
+tunable via `SPARK_WORKER_CORES` / `SPARK_WORKER_MEMORY` (defaults 2 / 2g).
+See [Spark: local vs cluster](docs/concepts/spark-local-vs-cluster.md) for the
+three things that break once executors leave the driver's process.
+
 The `aml_daily_pipeline` DAG runs one dated run per simulated banking day
 (logical date = batch_id); unpausing it replays the whole month as an
 Airflow backfill with per-day visibility, retries, and run history. The

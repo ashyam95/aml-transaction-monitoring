@@ -38,6 +38,13 @@ x-airflow-common: &airflow-common
     # would also break `compose build` and `compose down`, since compose
     # interpolates the whole file on every subcommand.
     AML_MASKING_SALT: ${AML_MASKING_SALT}
+    # Inside the stack, submit to the standalone cluster defined below; on a
+    # laptop (no compose, no variable) build_spark falls back to local[2] and
+    # nothing else changes. Set SPARK_MASTER="" to force local inside a
+    # container. spark.driver.host is deliberately NOT pinned here — see
+    # tests/orchestration/test_spark_cluster.py for why it would break
+    # `docker compose run`.
+    SPARK_MASTER: ${SPARK_MASTER-spark://spark-master:7077}
   volumes:
     - ./dags:/opt/airflow/dags
     - ./logs:/opt/airflow/logs
@@ -48,8 +55,78 @@ x-airflow-common: &airflow-common
   depends_on: &airflow-common-depends
     postgres:
       condition: service_healthy
+    spark-master:
+      condition: service_started
+
+# Standalone Spark cluster. Both roles run from the Spark distribution that
+# ships inside pyspark (site-packages/pyspark/bin/spark-class), so the cluster
+# needs no second image and cannot drift from the driver's Spark version — the
+# usual cause of "works locally, fails on the cluster".
+#
+# The data volume is mounted at the SAME path as in the Airflow services:
+# executors resolve the driver's paths literally, so a different mount point
+# would produce FileNotFoundException on paths that plainly exist.
+x-spark-common: &spark-common
+  build:
+    context: .
+    dockerfile: orchestration/Dockerfile
+    network: host
+    args:
+      - http_proxy
+      - https_proxy
+      - no_proxy
+      - HTTP_PROXY
+      - HTTPS_PROXY
+      - NO_PROXY
+  environment: &spark-common-env
+    PYTHONPATH: /opt/airflow/project/src
+    AML_PROJECT_DIR: /opt/airflow/project
+    # pyspark is a *user* install in the Airflow image (/home/airflow/.local).
+    # Its entrypoint normally sets HOME for arbitrary UIDs; we replace the
+    # entrypoint, so we must set it ourselves or Python looks under /root and
+    # reports "No module named 'pyspark'" in an image that plainly has it.
+    HOME: /home/airflow
+  volumes:
+    - ./src:/opt/airflow/project/src:ro
+    - ./config:/opt/airflow/project/config:ro
+    - ./data:/opt/airflow/project/data
+  user: "${AIRFLOW_UID:-50000}:0"
+  entrypoint: ["/bin/bash", "-lc"]
 
 services:
+  spark-master:
+    <<: *spark-common
+    # One list element on purpose: compose shlex-splits a *string* command, so
+    # `bash -lc` would receive "exec" as the script and the rest as positional
+    # args — it runs nothing and exits 0, which looks like a crash loop.
+    command:
+      - |
+        SPARK_HOME=$$(python -c 'import pyspark, os; print(os.path.dirname(pyspark.__file__))')
+        exec "$$SPARK_HOME/bin/spark-class" org.apache.spark.deploy.master.Master --host spark-master
+    ports:
+      - "8081:8080"   # master UI (8080 belongs to the Airflow API server)
+      - "7077:7077"   # submission port
+    restart: always
+
+  spark-worker:
+    <<: *spark-common
+    command:
+      - |
+        SPARK_HOME=$$(python -c 'import pyspark, os; print(os.path.dirname(pyspark.__file__))')
+        exec "$$SPARK_HOME/bin/spark-class" org.apache.spark.deploy.worker.Worker spark://spark-master:7077
+    environment:
+      <<: *spark-common-env
+      # Bounded on purpose: an unbounded worker claims every core on the host
+      # and starves the scheduler and Postgres sharing it.
+      SPARK_WORKER_CORES: "${SPARK_WORKER_CORES:-2}"
+      SPARK_WORKER_MEMORY: "${SPARK_WORKER_MEMORY:-2g}"
+    ports:
+      - "8082:8081"   # worker UI
+    depends_on:
+      spark-master:
+        condition: service_started
+    restart: always
+
   postgres:
     image: postgres:16
     environment:

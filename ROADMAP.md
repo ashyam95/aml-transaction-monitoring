@@ -76,8 +76,13 @@ where dbt makes column lineage tractable over SQL.
 - [x] dbt runs inside `make test` against a fixture lake, so CI covers it
 - [x] Concepts: `where-dbt-fits.md` extended with what was built; `lineage-and-time-travel.md` gains the column-lineage section now that models are SQL
 
-**3b. Standalone Spark cluster**
-- [ ] Standalone Spark cluster in Compose (spark-master + workers, reusing the pipeline image; `SPARK_MASTER` env var flips build_spark from local[2] to cluster mode) — mirrors the cloud split where Airflow submits and a separate Spark service computes
+**3b. Standalone Spark cluster** ✅
+- [x] spark-master + spark-worker in Compose, both launched from the Spark distribution inside pyspark (`spark-class`) so the cluster cannot drift from the driver's Spark version — and no second image
+- [x] `SPARK_MASTER` flips `build_spark` from `local[2]` to cluster mode; the CLI, DAG and tests are identical between the two
+- [x] `cluster_config()` sets driver networking only in cluster mode; `spark.driver.host` deliberately unpinned so `docker compose run` one-offs work
+- [x] Topology tests over docker-compose.yaml: identical data mount path, one shared image, bounded worker resources
+- [x] Verified for real: worker registered (2 cores / 2 GiB), a full DAG day ran as five separate applications on the cluster (bronze, silver, reconcile, detect, lineage), reading and writing Delta through the shared mount
+- [x] Concepts note: driver/executor topology, the three failure modes, and what standalone lacks vs YARN/K8s
 
 **3c. Performance, measured**
 - [ ] `docs/performance.md`: broadcast vs shuffle join, salting skewed merchants, partitioning, native-vs-UDF masking benchmark — measured on the real cluster via the Spark UI
