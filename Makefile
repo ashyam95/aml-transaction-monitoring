@@ -23,7 +23,7 @@ lint:
 docs:
 	PYTHONPATH=src $(PYTHON) -m pipeline.catalog
 
-# CONFIG selects the world size: the default ~41k-row dataset, or
+# CONFIG selects the world size: the default ~50k-row dataset, or
 # config/datagen.stress.yaml for ~2.2M rows (see that file for the cost).
 datagen:
 	PYTHONPATH=src $(PYTHON) -m datagen $${CONFIG:-config/datagen.yaml}

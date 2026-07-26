@@ -18,8 +18,8 @@ simulation:
   # How many daily batches to generate. Longer = more history for baselines
   # (velocity rule needs ~30 days) but slower runs and bigger output.
   n_days: 30
-  # Size of the world. ~80 txns/account/month with the default persona mix,
-  # so 500 accounts ≈ 40k rows. Raise to 100k+ accounts for Spark-scale data.
+  # Size of the world. ~100 txns/account/month with the default persona mix,
+  # so 500 accounts ≈ 50k rows. Raise to 100k+ accounts for Spark-scale data.
   n_accounts: 500
 
 # The cash-reporting threshold (in currency units) that structuring criminals
@@ -37,7 +37,8 @@ customers:
     3: 0.05
 
 # Share of accounts per behavior profile. Must sum to 1.0.
-#   salaried_worker : monthly salary credit + a few small daily debits
+#   salaried_worker : one salary credit a month — same amount each payday,
+#                     arriving from outside the bank — plus small daily debits
 #   small_merchant  : many small inbound payments daily — creates the skewed
 #                     hot keys that the Spark salting work needs; raise this
 #                     share to make skew (and merchant false positives) worse

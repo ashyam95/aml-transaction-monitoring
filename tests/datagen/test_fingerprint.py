@@ -25,8 +25,8 @@ from datagen.profiles import dev_profile
 from datagen.simulator import Simulator
 
 # (sha256 prefix of the transactions CSV, rows, labels, corruptions)
-DEV_FINGERPRINT = ("1097331c0606edf071c185384eea682b", 1099, 4, 71)
-FULL_FINGERPRINT = ("4c5d62d364ce35b8c832eeedaed47601", 41332, 16, 315)
+DEV_FINGERPRINT = ("6109f1a33f7d900d1f2ab30dddc63a84", 1121, 4, 72)
+FULL_FINGERPRINT = ("0aca01f036f6226976af062f93a7228e", 50550, 16, 394)
 
 
 def fingerprint(config) -> tuple[str, int, int, int]:

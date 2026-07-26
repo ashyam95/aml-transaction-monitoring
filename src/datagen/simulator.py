@@ -97,7 +97,7 @@ class Simulator:
         rngf = RngFactory(config.seed)
         population = build_population(config, rngf)
         accounts = population.accounts
-        personas = {name: PERSONAS.create(name) for name in config.persona_mix}
+        personas = {name: PERSONAS.create(name, rngf=rngf) for name in config.persona_mix}
         others = counterparty_pools(accounts)
 
         txns: list[Transaction] = []

@@ -3,19 +3,20 @@
 #
 #   make datagen CONFIG=config/datagen.stress.yaml
 #
-# Measured output: 1,821,174 transactions from 10,000 accounts over 90 days —
-# 44x the default world, 320 injected scenarios, 14,408 corrupted rows, 258 MB
-# across 90 batch files. That scale is the point: on 41k rows a broadcast join
+# Measured output: 2,879,772 transactions from 10,000 accounts over 90 days —
+# 57x the default world, 320 injected scenarios, 22,845 corrupted rows, 404 MB
+# across 90 batch files. That scale is the point: on 50k rows a broadcast join
 # and a shuffle join both finish in under a second, so any "optimisation"
 # measured there is noise. Here the small_merchant persona produces a genuinely
 # skewed key distribution and the layering self-join has to cope with it.
 #
-# Measured cost on 4 cores / 15 GB: 168s to generate, 24s to write, 2.8 GB peak
+# Measured cost on 4 cores / 15 GB: 114s to generate, 24s to write, 4.0 GB peak
 # RSS. Generation is single-threaded Python, so it scales with account-days.
+# The whole pipeline over this dataset takes ~830s end to end.
 #
 # The remaining ceiling is memory, not CPU: the simulator holds every
 # Transaction in memory and then materialises one pandas DataFrame, so RSS
-# grows linearly (~1.5 GB per million rows). Past ~5M rows on this machine it
+# grows linearly (~1.4 GB per million rows, measured at 2.88M). Past ~5M rows it
 # would need a streaming writer — generate a day, write it, discard it — which
 # is a real redesign, because the Ledger stamps balances in global timestamp
 # order and corruption runs over the whole set. Noted in the roadmap backlog
@@ -37,8 +38,8 @@ simulation:
   # How many daily batches to generate. Longer = more history for baselines
   # (velocity rule needs ~30 days) but slower runs and bigger output.
   n_days: 90
-  # Size of the world. ~80 txns/account/month with the default persona mix,
-  # so 500 accounts ≈ 40k rows. Raise to 100k+ accounts for Spark-scale data.
+  # Size of the world. ~100 txns/account/month with the default persona mix,
+  # so 500 accounts ≈ 50k rows. Raise to 100k+ accounts for Spark-scale data.
   n_accounts: 10000
 
 # The cash-reporting threshold (in currency units) that structuring criminals
@@ -56,7 +57,8 @@ customers:
     3: 0.05
 
 # Share of accounts per behavior profile. Must sum to 1.0.
-#   salaried_worker : monthly salary credit + a few small daily debits
+#   salaried_worker : one salary credit a month — same amount each payday,
+#                     arriving from outside the bank — plus small daily debits
 #   small_merchant  : many small inbound payments daily — creates the skewed
 #                     hot keys that the Spark salting work needs; raise this
 #                     share to make skew (and merchant false positives) worse

@@ -249,9 +249,12 @@ class VelocityBurstScenario(ScenarioStrategy):
 class DrainingScenario(ScenarioStrategy):
     """Weeks of deposits, then one transfer emptying the account, then silence.
 
-    The drain fraction is computed against opening balance plus the scenario's
-    own accumulated deposits — a known quantity at injection time — leaving a
-    buffer that absorbs the target's near-zero background spending.
+    The drain carries a *share*, not an amount: the Ledger resolves it against
+    whatever the account actually holds when the transfer lands. Predicting
+    that balance here is impossible — background traffic keeps changing it —
+    and getting it wrong meant the Ledger dropped the drain as an overdraft
+    while its label survived, so the answer key claimed a transaction that was
+    never written.
     """
 
     name = "draining"

@@ -11,6 +11,7 @@ import numpy as np
 from datagen.counterparties import Counterparties
 from datagen.models import Account, Transaction
 from datagen.registry import Registry
+from datagen.rng import RngFactory
 
 PERSONAS = Registry("persona")
 
@@ -34,6 +35,13 @@ def _amount(rng: np.random.Generator, mean: float, sigma: float) -> float:
 
 class PersonaStrategy(ABC):
     name: ClassVar[str]
+
+    def __init__(self, rngf: RngFactory):
+        # Most behaviour is drawn from the per-account-per-day stream handed to
+        # `daily_transactions`. A few traits belong to the *account* rather than
+        # to a day — a salary is the same number every month — and those need a
+        # stream keyed by the account alone, which only the factory can mint.
+        self._rngf = rngf
 
     @abstractmethod
     def opening_balance(self, rng: np.random.Generator) -> float: ...
@@ -69,19 +77,33 @@ class SalariedWorker(PersonaStrategy):
     def opening_balance(self, rng):
         return round(float(rng.uniform(500, 5000)), 2)
 
+    def monthly_salary(self, account: Account) -> float:
+        """This person's pay: drawn once from their own stream, not each month.
+
+        Keyed by account rather than by day, so the same worker is paid the
+        same amount on every payday — which is what makes a *missing* or
+        *doubled* salary a signal a behavioural model could ever learn.
+        """
+        return _amount(self._rngf.stream(f"salary:{account.account_id}"), 8.1, 0.25)
+
     def daily_transactions(self, account, day, counterparties, rng):
         txns = []
         if day.day == 1:  # payday: one large inbound salary credit
-            employer = counterparties.pick(rng)
             txns.append(
                 Transaction(
                     txn_id=_txn_id(rng),
                     event_ts=_ts(day, rng, 8, 11),
-                    txn_type="TRANSFER",
-                    amount=_amount(rng, 8.1, 0.25),
-                    orig_account=employer.account_id,
+                    # The employer banks somewhere else, so no account here is
+                    # debited — money simply enters, which is what CASH_IN with
+                    # a null origin means. Paying salary *from* a randomly
+                    # picked customer made every account an occasional employer,
+                    # including drained mules: their surprise four-figure
+                    # outbound broke the dormancy R4 keys on and hid the drain.
+                    txn_type="CASH_IN",
+                    amount=self.monthly_salary(account),
+                    orig_account=None,
                     dest_account=account.account_id,
-                    orig_name=employer.name,
+                    orig_name=None,
                     dest_name=account.name,
                     channel="web",
                 )

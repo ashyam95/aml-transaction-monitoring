@@ -106,24 +106,30 @@ class TestLabelsCannotOutliveTheirTransactions:
 
 
 def test_a_world_that_used_to_lose_drains_now_keeps_them():
-    """Pressure case: many salaried workers, a long month, several drains.
+    """Pressure case: a merchant-heavy world, a long run, several drains.
 
-    Salary is paid *from* a randomly chosen account, so over a long simulation a
-    drained account is repeatedly picked as someone's employer and pays out —
-    which is what used to eat the drain's fixed margin. This configuration
-    reproduced that; every labelled transaction must now survive.
+    Merchants pull payment *from* randomly chosen accounts, so over a long
+    simulation a drained account is picked as somebody's customer again and
+    again and keeps paying out. That background spending is what used to eat
+    the margin a fixed drain amount had reserved weeks earlier, and the Ledger
+    then dropped the drain as an overdraft while its label survived. Every
+    labelled transaction must now exist.
+
+    (Salary used to be the louder version of this — paid *from* a random
+    account, four figures at a time. It comes from outside the bank now, so
+    merchants are what remains, and what this configuration leans on.)
     """
     config = dev_profile()
     config["simulation"] = {"start_date": "2026-01-01", "n_days": 90, "n_accounts": 200}
     config["persona_mix"] = {
-        "salaried_worker": 0.7,
-        "small_merchant": 0.1,
-        "casual_user": 0.1,
+        "small_merchant": 0.5,
+        "salaried_worker": 0.2,
+        "casual_user": 0.2,
         "dormant_mule": 0.1,
     }
     config["scenarios"]["draining"]["count"] = 10
     # Small accumulations against a 99% drain leave a few hundred of margin,
-    # while three paydays of employer debits take thousands. With the old
+    # while three months of merchant pulls take thousands. With the old
     # fixed-amount sizing this configuration loses drains; the assertion below
     # is what catches that, so these numbers are load-bearing.
     config["scenarios"]["draining"]["accumulation_amount_band"] = [0.02, 0.05]
