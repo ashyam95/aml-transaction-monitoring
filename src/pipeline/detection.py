@@ -5,6 +5,10 @@ window_end, evidence). Rules read thresholds from config/detection.yaml,
 whose knobs deliberately mirror the datagen scenario knobs (an agreement
 test keeps the shared reporting_threshold in sync).
 
+Matches are grouped into *episodes* before becoming alerts: an account that
+matches the same rule twice, far enough apart to be two patterns, raises two
+candidates rather than one whose window spans both. See `_episodes`.
+
 Detection runs over the whole Silver table and overwrites the SAR
 candidates table — re-running is idempotent by construction.
 """
@@ -35,11 +39,42 @@ def load_detection_config(path: str) -> dict:
         return yaml.safe_load(f)
 
 
-def _candidates(df: DataFrame, account_col: str, evidence: dict) -> DataFrame:
-    return df.groupBy(F.col(account_col).alias("account_id")).agg(
-        F.min("event_ts").alias("window_start"),
-        F.max("event_ts").alias("window_end"),
-        F.to_json(F.struct(*[expr.alias(name) for name, expr in evidence.items()])).alias("evidence"),
+def _episodes(df: DataFrame, account_col: str, position, gap) -> DataFrame:
+    """Number each account's matched rows into episodes of one continuous pattern.
+
+    Matches closer together than `gap` belong to the same episode; a larger
+    interval starts a new one. Grouping by account alone would fold every match
+    in history into a single alert whose window spans the lot — an investigator
+    opening a structuring alert dated across three weeks cannot tell which
+    deposits actually formed the pattern.
+
+    `position` is a numeric column giving each row's place on the timeline, and
+    `gap` is measured in the same unit: seconds for event timestamps, days for
+    the per-day aggregates R3 works on.
+    """
+    ordered = Window.partitionBy(account_col).orderBy(position)
+    previous = F.lag(position).over(ordered)
+    starts_episode = (previous.isNull() | ((position - previous) > gap)).cast("int")
+    running = ordered.rowsBetween(Window.unboundedPreceding, Window.currentRow)
+    return df.withColumn("_episode", F.sum(starts_episode).over(running))
+
+
+def _candidates(
+    df: DataFrame,
+    account_col: str,
+    evidence: dict,
+    start_col: str = "event_ts",
+    end_col: str | None = None,
+) -> DataFrame:
+    """One alert per account per episode, windowed to that episode's rows."""
+    return (
+        df.groupBy(F.col(account_col).alias("account_id"), "_episode")
+        .agg(
+            F.min(start_col).alias("window_start"),
+            F.max(end_col or start_col).alias("window_end"),
+            F.to_json(F.struct(*[expr.alias(name) for name, expr in evidence.items()])).alias("evidence"),
+        )
+        .drop("_episode")
     )
 
 
@@ -63,6 +98,8 @@ def rule_structuring(silver: DataFrame, params: dict, threshold: float) -> DataF
         .withColumn("_sum", F.sum("amount").over(window))
         .where(F.col("_cnt") >= params["min_txns"])
     )
+    # Deposits further apart than the rule's own window are a separate episode.
+    hits = _episodes(hits, "dest_account", F.unix_timestamp("event_ts"), params["window_hours"] * 3600)
     return _candidates(
         hits, "dest_account", {"txn_count": F.max("_cnt"), "total_amount": F.round(F.max("_sum"), 2)}
     )
@@ -95,10 +132,14 @@ def rule_layering(silver: DataFrame, params: dict, threshold: float) -> DataFram
         & (F.col("out_amount") >= f_lo * F.col("in_amount"))
         & (F.col("out_amount") <= f_hi * F.col("in_amount"))
     )
+    hops = _episodes(hops, "account", F.unix_timestamp("event_ts"), gap)
     return _candidates(
         hops,
         "account",
         {"hops": F.count("*"), "max_forwarded": F.round(F.max("out_amount"), 2)},
+        # The pattern starts when the funds arrive, not when they leave.
+        start_col="in_ts",
+        end_col="event_ts",
     )
 
 
@@ -139,15 +180,14 @@ def rule_velocity(silver: DataFrame, params: dict, threshold: float) -> DataFram
         & (F.col("daily_count") >= params["min_daily"])
         & (F.col("daily_count") > params["multiplier"] * F.col("_baseline"))
     )
-    return hits.groupBy(F.col("account").alias("account_id")).agg(
-        F.min("first_ts").alias("window_start"),
-        F.max("last_ts").alias("window_end"),
-        F.to_json(
-            F.struct(
-                F.max("daily_count").alias("daily_count"),
-                F.round(F.max("_baseline"), 3).alias("baseline"),
-            )
-        ).alias("evidence"),
+    # Spike days run together into one alert; a quiet stretch starts a new one.
+    hits = _episodes(hits, "account", F.datediff("day", F.lit("1970-01-01")), 1)
+    return _candidates(
+        hits,
+        "account",
+        {"daily_count": F.max("daily_count"), "baseline": F.round(F.max("_baseline"), 3)},
+        start_col="first_ts",
+        end_col="last_ts",
     )
 
 
@@ -174,6 +214,7 @@ def rule_draining(silver: DataFrame, params: dict, threshold: float) -> DataFram
         & (F.col("amount") >= params["min_drained_amount"])
         & (F.col("_later_outbound") == 0)
     )
+    hits = _episodes(hits, "orig_account", F.unix_timestamp("event_ts"), params["dormancy_days"] * 86400)
     return _candidates(
         hits,
         "orig_account",

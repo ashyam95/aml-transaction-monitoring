@@ -159,8 +159,11 @@ def _gold_section(detection: dict) -> str:
         rule_rows.append([f"`{rule_id}`", summary, thresholds])
     return (
         "### `gold.sar_candidates`\n\n"
-        "One row per account per rule that fired. Rewritten in full on every detection "
-        "run, so re-running is idempotent.\n\n"
+        "One row per account per rule per **episode** — a run of matches close enough "
+        "together to be one pattern, so `window_start`/`window_end` bound the "
+        "transactions that actually fired rather than the account's whole history. An "
+        "account that structures twice, weeks apart, raises two alerts. Rewritten in "
+        "full on every detection run, so re-running is idempotent.\n\n"
         + schema
         + "\n**Rules and their thresholds** (from `config/detection.yaml`; "
         f"`reporting_threshold` = {detection['reporting_threshold']:,})\n\n"
