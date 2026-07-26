@@ -107,13 +107,23 @@ and replayable by seed.
 - [x] Evaluation fails loud on an answer-key scenario type no rule scores, mirroring the corruption-type behaviour
 - [x] Dead code removed (`TXN_TYPES`/`CHANNELS`, the `accounts.py` shim), bugbear lint added, CI caches the Delta jars, stale Phase-1 doc claims corrected
 
-Not fixed here, deliberately: SAR evidence windows span all matching rows per
-account rather than the window that fired (see below) — a behaviour change that
-deserves its own review.
+Not fixed here, deliberately: SAR evidence windows (see 2e) — a behaviour
+change that deserved its own review.
+
+**2e. Alert windows describe the pattern that fired** ✅
+- [x] Matches are grouped into episodes before becoming alerts, so `window_start`/`window_end` bound the transactions that triggered the rule instead of every match in the account's history
+- [x] Per-rule episode gaps (24h structuring, 60min layering, 1 day velocity, 7 days draining); R2 windows now open at the arrival, not the departure
+- [x] Invariant test: an alert can never span more than the window its rule looks at
+
+The defect was **latent on the seeded dataset** — no account matches one rule
+in two separated episodes, so alert counts are unchanged (R1 5, R2 14, R3 7,
+R4 10) and every window already sat inside its rule's bound. It is proven by
+tests that construct a repeat offender, which is what the generator cannot
+currently produce.
 
 ## Backlog (unscheduled)
 
-- [ ] SAR evidence windows: `_candidates()` reports global min/max `event_ts` per account, so an account matching twice weeks apart gets one alert with a misleadingly wide window — emit one candidate per triggering window
+- [ ] Repeat-offender scenarios: the generator gives each scenario a disjoint account and runs 30 days, so no account ever triggers the same rule twice in separated episodes. Real AML data is full of repeat offenders, and their absence is why the 2e window defect stayed invisible in the fixture — a `repeat` knob (inject the same typology N times on one account, weeks apart) would exercise episode splitting, alert dedup, and case-management grouping for real
 - [ ] "Bad file day" writer-level corruption (truncated/garbled batch files)
 - [ ] Stable per-account salary amounts
 - [ ] Cross-account structuring scenario (spread over one customer's accounts) + matching detection
