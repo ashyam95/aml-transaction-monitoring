@@ -22,9 +22,18 @@ def rule_structuring(silver: DataFrame, params: dict, threshold: float) -> DataF
   rows are never scored, so bad data can neither trigger nor suppress an alert).
 - **params**: the rule's block from `config/detection.yaml`. Nothing is
   hard-coded in the function body; tuning is a config change, not a code change.
-- **Output**: one row per account per rule, with `window_start`, `window_end`,
-  and an `evidence` JSON blob carrying the numbers that fired it — an
-  investigator's first question is always "why did this alert?"
+- **Output**: one row per account per rule **per episode**, with `window_start`,
+  `window_end`, and an `evidence` JSON blob carrying the numbers that fired it —
+  an investigator's first question is always "why did this alert?"
+
+  An episode is a run of matches close enough together to be one pattern; the
+  gap that separates them is the rule's own window (24h for structuring, 60
+  minutes for layering, a day for velocity, the dormancy period for draining).
+  This is what keeps the window honest: an account that structures in January
+  and again in March raises two alerts, each bounded by its own deposits,
+  rather than one alert claiming a two-month "24-hour pattern". A window that
+  can span more than the rule ever looks at is evidence an investigator cannot
+  act on, and `tests/pipeline/test_alert_windows.py` pins that invariant.
 
 `RULES` in `detection.py` maps `rule_id -> (config key, function)`. Adding a
 fifth rule means adding one function and one registry entry; `run_detection`

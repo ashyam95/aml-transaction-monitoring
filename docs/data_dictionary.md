@@ -105,7 +105,7 @@ Rejected rows, kept as **raw strings** — the bad value is the evidence. Nothin
 
 ### `gold.sar_candidates`
 
-One row per account per rule that fired. Rewritten in full on every detection run, so re-running is idempotent.
+One row per account per rule per **episode** — a run of matches close enough together to be one pattern, so `window_start`/`window_end` bound the transactions that actually fired rather than the account's whole history. An account that structures twice, weeks apart, raises two alerts. Rewritten in full on every detection run, so re-running is idempotent.
 
 | Column | Notes |
 |---|---|
