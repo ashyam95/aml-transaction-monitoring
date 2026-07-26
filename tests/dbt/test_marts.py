@@ -11,6 +11,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import duckdb
@@ -30,7 +31,12 @@ def _dbt(command: str, lake_dir: Path, target_dir: Path, extra: list[str] | None
     }
     result = subprocess.run(
         [
-            str(ROOT / ".venv" / "bin" / "dbt"),
+            # The interpreter running the tests, not a hardcoded .venv path:
+            # CI installs into the runner's Python directly and has no .venv,
+            # exactly as the Makefile's PYTHON fallback assumes.
+            sys.executable,
+            "-m",
+            "dbt.cli.main",
             command,
             "--project-dir",
             str(DBT_DIR),
