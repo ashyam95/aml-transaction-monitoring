@@ -1,0 +1,56 @@
+version: 2
+
+# Staging models are deliberately *not* contracted. A contract is a promise to
+# consumers, and these have exactly one consumer each — the marts in this same
+# project, which dbt rebuilds together. Contracting them would freeze internal
+# shapes that should be free to change with the models that read them. The
+# marts, which other people build on, are where the promise belongs.
+models:
+  - name: stg_alerts
+    description: >
+      SAR candidates as analysts talk about them: one row per fired episode,
+      with the alert date and window span derived so marts do not repeat the
+      arithmetic.
+    columns:
+      - name: account_id
+        description: "Account the alert is raised against."
+        data_tests: [not_null]
+      - name: rule_id
+        data_tests: [not_null]
+      - name: window_hours
+        description: "Episode span in hours; the singular test bounds it per rule."
+        data_tests: [not_null]
+
+  - name: stg_accounts
+    description: >
+      The masked account dimension. Identifiers arrive already hashed by the
+      pipeline (config/pii_registry.yaml); nothing in this layer can unmask
+      them, and nothing downstream needs to.
+    columns:
+      - name: account_id
+        description: "Join key to alerts and transactions."
+        data_tests: [not_null, unique]
+      - name: customer_id
+        data_tests: [not_null]
+
+  - name: stg_transactions
+    description: "Silver transactions, typed and PII-masked, with the event date derived."
+    columns:
+      - name: txn_id
+        description: "Not unique: the duplicate_txn corruption replays ids, and Silver keeps the first-seen row."
+        data_tests: [not_null]
+      - name: batch_id
+        data_tests: [not_null]
+
+  - name: stg_quarantine
+    description: >
+      Rejected rows with `failure_reason` exploded into one row per reason. A
+      stable `quarantine_row_id` is assigned before the unnest so row counts
+      survive the fan-out — see the model for why txn_id cannot serve as the key.
+    columns:
+      - name: quarantine_row_id
+        description: "Per-rejected-row key, assigned before the reason unnest."
+        data_tests: [not_null]
+      - name: reason
+        description: "One check that rejected the row."
+        data_tests: [not_null]

@@ -68,7 +68,9 @@ where dbt makes column lineage tractable over SQL.
 **3a. dbt marts over DuckDB** ✅
 - [x] dbt project (`dbt-duckdb`) reading Delta **in place** via `delta_scan()` — no parquet export, marts always reflect the current table version
 - [x] 4 staging views + 4 marts: `alerts_daily`, `sar_candidates_enriched`, `account_risk`, `data_quality_daily`
-- [x] 19 dbt data tests including two custom generic tests (`positive`, `unique_combination`) written in-project instead of pulling in dbt_utils
+- [x] 35 dbt data tests including two custom generic tests (`positive`, `unique_combination`) written in-project instead of pulling in dbt_utils
+- [x] **Enforced contracts on all four marts** (`contract: enforced` + `data_type` per column) — a rename or type change fails the build, not a dashboard; staging deliberately uncontracted since its only consumers are the marts
+- [x] Every model and column documented, so `dbt docs` renders a real catalog rather than a bare graph
 - [x] Singular test re-asserting the 2e window invariant in SQL, so it is guarded on both sides of the stack
 - [x] `silver.accounts` published by Spark with identifiers masked per the PII registry — the analyst-facing copy the registry always required
 - [x] dbt runs inside `make test` against a fixture lake, so CI covers it

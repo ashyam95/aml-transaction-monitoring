@@ -10,10 +10,11 @@ Before Spark reads anything, `_validate_header` compares the CSV's header
 line against the contract: exact names, **exact order**. Any mismatch raises
 `SchemaViolation` and nothing is written — no partial ingest.
 
-This is the same pattern as dbt's `contract: enforced`, which is also not
-warehouse magic: dbt itself compares the model's compiled columns/types
-against your YAML at build time and fails the build. Declared contract +
-tool-level comparison + hard fail. One deliberate difference: dbt doesn't
+This is the same pattern as dbt's `contract: enforced` — which this project
+now also uses, at the other end of the stack (`dbt/models/marts/marts.yml`).
+It is not warehouse magic either: dbt compares the model's compiled
+columns/types against your YAML at build time and fails the build. Declared
+contract + tool-level comparison + hard fail, twice over. One deliberate difference: dbt doesn't
 check column *order* (in SQL it's cosmetic), but we do — in a CSV, order is
 load-bearing. A source that swaps two columns would corrupt every row
 silently if you trusted positions.
@@ -76,3 +77,35 @@ variations are worth knowing:
   (additive columns allowed, renames forbidden, deprecation windows).
   This repo has the contract but not yet a documented evolution policy —
   tracked in the roadmap backlog.
+
+
+## The same gate at the other end (Phase 3a)
+
+Bronze guards what *enters* the lake. The marts guard what *leaves* it: every
+mart in `dbt/models/marts/marts.yml` declares `contract: enforced` with a
+`data_type` per column, so renaming a column or widening a type fails the build
+instead of a dashboard.
+
+Verified by breaking it on purpose — renaming `accounts` to `account_count` in
+`alerts_daily.sql` produces:
+
+```
+This model has an enforced contract that failed.
+| column_name   | definition_type | contract_type | mismatch_reason     |
+| account_count | BIGINT          |               | missing in contract |
+```
+
+The staging models are deliberately **not** contracted, and the distinction is
+the point: a contract is a promise to consumers, and staging has exactly one
+consumer each — the marts, rebuilt in the same command. Contracting them would
+freeze internal shapes that should move freely with the models reading them.
+Contracts belong at interfaces, not at every boundary.
+
+That gives the project three enforcement points on one idea — declare, compare,
+fail loud — at the three places where data changes hands:
+
+| Boundary | Declared in | Enforced by |
+|---|---|---|
+| Source file → Bronze | `config/schemas/bronze_transactions.json` | `_validate_header` + Spark read schema |
+| Bronze → Silver (nullability, types) | the same contract | `silver._required_null`, cast-to-quarantine |
+| Marts → consumers | `dbt/models/marts/marts.yml` | dbt contract enforcement |
