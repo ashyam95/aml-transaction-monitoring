@@ -231,9 +231,13 @@ outbound activity in the next 7 days. Zero means the account went dark.
 
 **Reading these.** Raw precision 0.30 with scenario-aware precision 1.00 means
 *every* extra flag was an account genuinely involved in an injected scenario —
-mostly the recipient side of a drain, which by construction receives the funds
-and is labelled but is not the account the rule is expected to name. Not noise:
-adjacency. Worth surfacing to an investigator, wrong to count as a hit.
+and on the seeded dataset all seven are **layering accounts**, not draining
+ones. That follows from the typologies overlapping rather than from a weak
+threshold: a layering hop forwards 90–99% of what it just received, which *is*
+one transfer taking nearly the whole balance, and when the chain ends the
+account goes quiet. R4's definition is satisfied on its own terms. Not noise:
+adjacency. Worth surfacing to an investigator, wrong to count as a hit for a
+rule scored on drained mules.
 
 ---
 
