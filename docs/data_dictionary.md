@@ -142,12 +142,12 @@ KYC dimension produced by the generator. Not yet ingested into Silver.
 
 ### `dim.accounts`
 
-Account dimension; consumed read-only by Silver for referential checks.
+Account dimension. Read directly from CSV for Silver's referential checks (account_id only, no PII), and published to `silver.accounts` with identifiers masked so the dbt marts can carry account attributes without holding one.
 
 | Sensitive column | Classification | Handling |
 |---|---|---|
-| `account_number` | Restricted | PII — must be masked before any analyst-facing copy |
-| `name` | Restricted | PII — must be masked before any analyst-facing copy |
+| `account_number` | Restricted | masked to `account_number_hash` (sha256_salted) |
+| `name` | Restricted | masked to `name_hash` (sha256_salted) |
 
 
 ## Operational tables
@@ -176,3 +176,4 @@ Provenance, derived from the Delta transaction log of every table the pipeline w
 | `silver_split` | bronze.transactions -> silver.transactions + silver.quarantine |
 | `detection` | silver.transactions -> gold.sar_candidates |
 | `reconciliation` | control totals across layers -> gold.reconciliation |
+| `dimension_publish` | accounts.csv -> silver.accounts, masked per the PII registry |

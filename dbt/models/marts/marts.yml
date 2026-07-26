@@ -1,0 +1,77 @@
+version: 2
+
+models:
+  - name: alerts_daily
+    description: "Alert volume per rule per day — the AML team's headline series."
+    columns:
+      - name: alert_date
+        description: "Day the alert's pattern started."
+        data_tests: [not_null]
+      - name: rule_id
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["R1_structuring", "R2_layering", "R3_velocity", "R4_draining"]
+      - name: alerts
+        # `positive` and `unique_combination` are custom generic tests defined in
+        # macros/generic_tests.sql — cheaper than a dbt_utils dependency for two
+        # assertions, and they show what a generic test actually is.
+        data_tests: [not_null, positive]
+    data_tests:
+      - unique_combination:
+          arguments:
+            combination_of_columns: [alert_date, rule_id]
+
+  - name: sar_candidates_enriched
+    description: >
+      Alerts joined to the masked account dimension. Analyst-facing, and
+      carries no raw identifier by construction — the dimension is masked
+      upstream in Silver.
+    columns:
+      - name: account_id
+        data_tests: [not_null]
+      - name: rule_id
+        data_tests: [not_null]
+      - name: window_hours
+        description: "Span of the episode that fired; bounded by the rule's own window."
+        data_tests: [not_null]
+
+  - name: account_risk
+    description: "One row per alerted account: how many rules fired, how often, over what span."
+    columns:
+      - name: account_id
+        data_tests: [not_null, unique]
+      - name: distinct_rules
+        data_tests: [not_null]
+      - name: alerts
+        data_tests: [not_null, positive]
+
+  - name: data_quality_daily
+    description: >
+      Quarantine volume by reason by batch date. `batch_quarantined` is a
+      batch-level attribute repeated across reason rows — sum `occurrences`,
+      or take batch_quarantined distinct per batch.
+    columns:
+      - name: batch_date
+        data_tests: [not_null]
+      - name: reason
+        data_tests:
+          - not_null
+          - accepted_values:
+              # Mirrors pipeline.silver.QUARANTINE_REASONS; a new check that
+              # never reaches the mart, or a typo, fails here.
+              arguments:
+                values:
+                  - required_null
+                  - "cast:amount"
+                  - "cast:event_ts"
+                  - nonpositive_amount
+                  - future_timestamp
+                  - unknown_account
+                  - balance_break
+                  - duplicate_txn
+    data_tests:
+      - unique_combination:
+          arguments:
+            combination_of_columns: [batch_date, reason]

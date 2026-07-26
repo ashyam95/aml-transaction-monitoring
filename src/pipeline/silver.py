@@ -142,10 +142,11 @@ def _failure_reasons(df: DataFrame, contract: list[dict], known_accounts: DataFr
     return df.withColumn("_reasons", reasons).drop("_orig_known", "_dest_known", "_rn")
 
 
-def _mask(df: DataFrame, registry_path: str, salt: str) -> DataFrame:
+def _mask(df: DataFrame, registry_path: str, salt: str, table: str = "transactions") -> DataFrame:
+    """Replace each registered column with its salted hash, per the PII registry."""
     with open(registry_path) as f:
         registry = yaml.safe_load(f)
-    for rule in registry["tables"]["transactions"]["masked_columns"]:
+    for rule in registry["tables"][table].get("masked_columns", []):
         df = df.withColumn(rule["output"], F.sha2(F.concat(F.lit(salt), F.col(rule["column"])), 256)).drop(
             rule["column"]
         )

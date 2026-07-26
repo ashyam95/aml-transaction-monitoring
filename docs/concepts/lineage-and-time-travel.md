@@ -96,6 +96,35 @@ OpenLineage's Spark integration spends thousands of lines on. The honest
 options are to run that integration, or to wait for the dbt layer where SQL
 makes parsing tractable.
 
+## Column lineage arrives with SQL (Phase 3a)
+
+The note above said column-level lineage over DataFrame code needs Spark's
+logical plan walked, and that the honest options were to run OpenLineage or to
+wait for a SQL layer. The SQL layer now exists.
+
+dbt gives **model-level** lineage for free: every `{{ ref('stg_alerts') }}` is a
+recorded edge, and `target/manifest.json` is the graph — `dbt docs` renders it,
+and `tests/dbt/test_marts.py` asserts every mart has at least one upstream
+parent, because a mart with no parents is a copy-paste error.
+
+Column-level lineage is one step further and is *parseable* here in a way it
+never was in Spark: the models are SQL text, so a tool can resolve
+`alerts_daily.alerts` back to `stg_alerts.account_id` through the AST. dbt Cloud
+does this; `sqlglot`-based tools do it on dbt-core projects; SQLMesh does it
+natively. What makes it tractable is not dbt — it is SQL.
+
+So the repo now spans the two halves honestly:
+
+| Layer | Lineage available | How |
+|---|---|---|
+| Spark → Delta | run/version provenance | `userMetadata` stamped per commit, derived into `ops.lineage` |
+| dbt → marts | model-level, column-level parseable | `manifest.json` from `ref()`; SQL text an AST parser can resolve |
+
+The gap that remains is *stitching* the two into one graph — the job a catalog
+(Unity Catalog, DataHub, OpenMetadata) exists to do, and the reason the backlog
+item for the OpenLineage Spark integration is still worth doing: it would emit
+both halves in one format.
+
 ## Time travel
 
 Delta tables are not edited in place. Every write appends a new version to the

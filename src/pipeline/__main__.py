@@ -12,6 +12,7 @@ from pathlib import Path
 
 from pipeline.bronze import ingest_all
 from pipeline.detection import run_detection
+from pipeline.dimensions import publish_accounts
 from pipeline.evaluation import evaluate
 from pipeline.events import RunLog
 from pipeline.lineage import LINEAGE_PATH, build_lineage, tables_in
@@ -42,6 +43,14 @@ def main() -> None:
         quarantine_path=str(lake_dir / "silver" / "quarantine"),
         accounts_csv=str(raw_dir / "accounts.csv"),
         contract_path=CONTRACT,
+        registry_path=REGISTRY,
+        salt=salt,
+        run_log=run_log,
+    )
+    dimension_stats = publish_accounts(
+        spark,
+        accounts_csv=str(raw_dir / "accounts.csv"),
+        out_path=str(lake_dir / "silver" / "accounts"),
         registry_path=REGISTRY,
         salt=salt,
         run_log=run_log,
@@ -93,6 +102,10 @@ def main() -> None:
     )
     recon_ok = all(r["rows_ok"] and r["amounts_ok"] for r in recon_rows)
     print(f"Reconciliation: {len(recon_rows)} batches, all tie out: {recon_ok}")
+    print(
+        f"Dimensions: silver.accounts {dimension_stats['rows']} rows, "
+        f"masked {dimension_stats['masked_columns']}"
+    )
     print(f"Lineage: run_id={run_log.run_id} | {lineage_rows} commits recorded in {LINEAGE_PATH}")
     if evaluation:
         rules = {

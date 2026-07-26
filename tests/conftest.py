@@ -48,6 +48,7 @@ def generated(tmp_path_factory):
 def lake(spark, generated, tmp_path_factory):
     """Bronze + Silver built once, shared by the silver and detection suites."""
     from pipeline.bronze import ingest_all
+    from pipeline.dimensions import publish_accounts
     from pipeline.events import RunLog
     from pipeline.silver import process_all
 
@@ -59,6 +60,7 @@ def lake(spark, generated, tmp_path_factory):
         quarantine=str(root / "silver" / "quarantine"),
         sar=str(root / "gold" / "sar_candidates"),
         accounts=str(raw_dir / "accounts.csv"),
+        accounts_dim=str(root / "silver" / "accounts"),
         events=root / "events.jsonl",
     )
     run_log = RunLog(paths.events)
@@ -70,6 +72,14 @@ def lake(spark, generated, tmp_path_factory):
         quarantine_path=paths.quarantine,
         accounts_csv=paths.accounts,
         contract_path=CONTRACT,
+        registry_path=REGISTRY,
+        salt=SALT,
+        run_log=run_log,
+    )
+    publish_accounts(
+        spark,
+        accounts_csv=paths.accounts,
+        out_path=paths.accounts_dim,
         registry_path=REGISTRY,
         salt=SALT,
         run_log=run_log,

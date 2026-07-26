@@ -1,4 +1,4 @@
-.PHONY: setup test lint docs datagen pipeline timetravel airflow-up airflow-down airflow-test-day
+.PHONY: setup test lint docs datagen pipeline timetravel dbt dbt-docs airflow-up airflow-down airflow-test-day
 
 # Use the project venv when it exists (see requirements.txt for why a venv
 # is required locally); CI installs into the runner's Python directly.
@@ -37,6 +37,21 @@ pipeline:
 # have two versions to compare.
 timetravel:
 	PYTHONPATH=src $(PYTHON) -m pipeline.timetravel data/lake $${TABLE:-gold.sar_candidates}
+
+# Build the analyst marts in DuckDB over the Delta lake (needs `make pipeline`
+# first). The profile lives in dbt/, so no ~/.dbt setup is required.
+dbt:
+	@mkdir -p $$(dirname $${AML_DUCKDB_PATH:-data/lake/marts/aml.duckdb})
+	AML_LAKE_DIR=$${AML_LAKE_DIR:-data/lake} DBT_PROFILES_DIR=dbt \
+		$(PYTHON) -m dbt.cli.main build --project-dir dbt
+
+# Model-level lineage graph + column docs, served at http://localhost:8080
+dbt-docs:
+	@mkdir -p $$(dirname $${AML_DUCKDB_PATH:-data/lake/marts/aml.duckdb})
+	AML_LAKE_DIR=$${AML_LAKE_DIR:-data/lake} DBT_PROFILES_DIR=dbt \
+		$(PYTHON) -m dbt.cli.main docs generate --project-dir dbt
+	AML_LAKE_DIR=$${AML_LAKE_DIR:-data/lake} DBT_PROFILES_DIR=dbt \
+		$(PYTHON) -m dbt.cli.main docs serve --project-dir dbt
 
 # --- Orchestration (Airflow 3.3 via Docker Compose) ---
 # AIRFLOW_UID must match the host user or mounted-volume writes fail with

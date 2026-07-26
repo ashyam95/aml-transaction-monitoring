@@ -1,0 +1,15 @@
+# Checked in deliberately: this profile contains no secrets, only paths, so the
+# project runs anywhere without hand-editing ~/.dbt/profiles.yml. Both paths are
+# environment-overridable, which is how the test suite points dbt at a throwaway
+# lake instead of the developer's.
+aml:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: "{{ env_var('AML_DUCKDB_PATH', 'data/lake/marts/aml.duckdb') }}"
+      threads: 4
+      # DuckDB reads the Delta tables in place — no export step, no second copy
+      # of the data, and the marts always reflect the current table version.
+      extensions:
+        - delta
