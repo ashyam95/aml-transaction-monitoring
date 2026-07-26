@@ -1,0 +1,17 @@
+name: aml
+version: "1.0.0"
+profile: aml
+
+model-paths: ["models"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+
+# Staging models stay views: they are thin renames/casts over the Delta tables
+# and materializing them would copy the lake into DuckDB for no gain. Marts are
+# tables — they are what analysts query repeatedly.
+models:
+  aml:
+    staging:
+      +materialized: view
+    marts:
+      +materialized: table

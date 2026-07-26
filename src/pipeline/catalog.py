@@ -46,7 +46,11 @@ AUDIT_COLUMN_NOTES = {
 
 DIMENSION_NOTES = {
     "customers": "KYC dimension produced by the generator. Not yet ingested into Silver.",
-    "accounts": "Account dimension; consumed read-only by Silver for referential checks.",
+    "accounts": (
+        "Account dimension. Read directly from CSV for Silver's referential checks (account_id "
+        "only, no PII), and published to `silver.accounts` with identifiers masked so the dbt "
+        "marts can carry account attributes without holding one."
+    ),
 }
 
 
@@ -175,9 +179,14 @@ def _dimension_section(registry: dict) -> str:
     body = ""
     for table, note in DIMENSION_NOTES.items():
         sensitive = registry["tables"].get(table, {}).get("sensitive_columns", [])
-        rows = [
-            [f"`{c}`", RESTRICTED, "PII — must be masked before any analyst-facing copy"] for c in sensitive
-        ]
+        masked = {rule["column"]: rule for rule in _masking_rules(registry, table)}
+        rows = []
+        for column in sensitive:
+            if column in masked:
+                handling = f"masked to `{masked[column]['output']}` ({masked[column]['strategy']})"
+            else:
+                handling = "PII — must be masked before any analyst-facing copy"
+            rows.append([f"`{column}`", RESTRICTED, handling])
         body += (
             f"### `dim.{table}`\n\n{note}\n\n"
             + _table(["Sensitive column", "Classification", "Handling"], rows)

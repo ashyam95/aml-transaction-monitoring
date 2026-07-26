@@ -226,3 +226,8 @@ logs/
 
 # Local-only proxy CA certs for docker builds
 orchestration/certs/*.crt
+dbt/target/
+dbt/logs/
+dbt/dbt_packages/
+*.duckdb
+*.duckdb.wal

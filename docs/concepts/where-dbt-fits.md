@@ -46,3 +46,58 @@ routing and window-heavy detection logic into SQL and losing the
 performance narrative; all-Spark means hand-writing the mart layer,
 tests, and docs that dbt generates for free. The seam between them —
 "row-level control below, SQL modeling above" — is the actual lesson.
+
+## What this project actually built (Phase 3a)
+
+The division of labour above is now real rather than planned:
+
+```
+Spark ──► Delta tables ──► DuckDB reads them in place ──► dbt models ──► marts
+          (data/lake/**)     delta_scan()                  4 staging + 4 marts
+```
+
+**No export step.** DuckDB's `delta` extension reads the Delta tables directly,
+so sources point at `data/lake/**` and the marts always reflect the current
+table version. A 41k-row Silver scan is ~0.9s, a partition-filtered count 0.02s.
+The alternative — exporting Gold to parquet for dbt to read — would add a copy
+that can go stale and a step that can fail silently.
+
+**Four staging views, four mart tables.** Staging stays views because it is thin
+renames and casts; materialising it would copy the lake into DuckDB for nothing.
+Marts are tables because analysts query them repeatedly.
+
+| Mart | Question it answers |
+|---|---|
+| `alerts_daily` | How many alerts per rule per day? (the series that shows a threshold change landing) |
+| `sar_candidates_enriched` | What does an investigator need to triage this alert? |
+| `account_risk` | Which accounts trip *several distinct rules* — a stronger signal than one rule repeatedly |
+| `data_quality_daily` | Which checks are rejecting rows, and how many? |
+
+**Where the PII promise came due.** The registry always said account identifiers
+must be masked "before any analyst-facing copy exists". Marts *are* that copy,
+so Phase 3a added `silver.accounts` — published by Spark with `account_number`
+and `name` hashed via the same registry-driven masking. The marts carry region
+and persona (behavioural, not identifying) and never see an identifier.
+
+## Two catalogs, and why that is fine
+
+The repo now generates documentation twice, from different sources:
+
+- `docs/data_dictionary.md` — generated from the schema contract, PII registry,
+  and pipeline constants. Describes what **Spark** writes.
+- `dbt docs` — generated from dbt's `manifest.json`. Describes what **dbt**
+  models, with a lineage graph.
+
+They do not compete, because they document different layers, and each is
+derived from its own layer's metadata rather than hand-written. That is exactly
+how a real stack looks: a platform catalog over storage, plus the transformation
+tool's own docs, stitched at the catalog layer if you run one.
+
+## Custom generic tests instead of dbt_utils
+
+`macros/generic_tests.sql` defines `positive` and `unique_combination` — the two
+assertions the marts needed beyond dbt's four built-ins (`unique`, `not_null`,
+`accepted_values`, `relationships`). Pulling in `dbt_utils` for two tests would
+add a package dependency, a `dbt deps` step, and a version to track. A generic
+test is just a query that returns offending rows; writing them makes that
+obvious in a way importing them does not.

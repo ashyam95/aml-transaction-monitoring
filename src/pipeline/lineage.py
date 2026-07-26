@@ -44,6 +44,7 @@ STAGES: dict[str, str] = {
     "silver_split": "bronze.transactions -> silver.transactions + silver.quarantine",
     "detection": "silver.transactions -> gold.sar_candidates",
     "reconciliation": "control totals across layers -> gold.reconciliation",
+    "dimension_publish": "accounts.csv -> silver.accounts, masked per the PII registry",
 }
 
 # Tables the pipeline writes: logical name -> path relative to the lake root.
@@ -53,6 +54,7 @@ PIPELINE_TABLES: dict[str, str] = {
     "bronze.transactions": "bronze/transactions",
     "silver.transactions": "silver/transactions",
     "silver.quarantine": "silver/quarantine",
+    "silver.accounts": "silver/accounts",
     "gold.sar_candidates": "gold/sar_candidates",
     "gold.reconciliation": "gold/reconciliation",
 }

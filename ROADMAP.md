@@ -65,13 +65,26 @@ where dbt makes column lineage tractable over SQL.
 
 ## Phase 3 — Serving & performance
 
-- [ ] dbt project over DuckDB (`dbt-duckdb`): staging models over Gold Delta/Parquet, analyst marts (SAR candidate summaries, alerts per rule per day, account risk rollups)
-- [ ] dbt tests on marts + `dbt docs` lineage graph
-- [ ] Analyst query notebook
+**3a. dbt marts over DuckDB** ✅
+- [x] dbt project (`dbt-duckdb`) reading Delta **in place** via `delta_scan()` — no parquet export, marts always reflect the current table version
+- [x] 4 staging views + 4 marts: `alerts_daily`, `sar_candidates_enriched`, `account_risk`, `data_quality_daily`
+- [x] 35 dbt data tests including two custom generic tests (`positive`, `unique_combination`) written in-project instead of pulling in dbt_utils
+- [x] **Enforced contracts on all four marts** (`contract: enforced` + `data_type` per column) — a rename or type change fails the build, not a dashboard; staging deliberately uncontracted since its only consumers are the marts
+- [x] Every model and column documented, so `dbt docs` renders a real catalog rather than a bare graph
+- [x] Singular test re-asserting the 2e window invariant in SQL, so it is guarded on both sides of the stack
+- [x] `silver.accounts` published by Spark with identifiers masked per the PII registry — the analyst-facing copy the registry always required
+- [x] dbt runs inside `make test` against a fixture lake, so CI covers it
+- [x] Concepts: `where-dbt-fits.md` extended with what was built; `lineage-and-time-travel.md` gains the column-lineage section now that models are SQL
+
+**3b. Standalone Spark cluster**
 - [ ] Standalone Spark cluster in Compose (spark-master + workers, reusing the pipeline image; `SPARK_MASTER` env var flips build_spark from local[2] to cluster mode) — mirrors the cloud split where Airflow submits and a separate Spark service computes
+
+**3c. Performance, measured**
 - [ ] `docs/performance.md`: broadcast vs shuffle join, salting skewed merchants, partitioning, native-vs-UDF masking benchmark — measured on the real cluster via the Spark UI
 - [ ] Parquet source option (`batch_format` knob + Bronze format branch): CSV-vs-parquet ingest benchmark, plus the enforcement contrast (header gate vs embedded-schema comparison) documented in concepts
 - [ ] Data profiling notebook
+- [ ] Analyst query notebook over the dbt marts
+- [ ] dbt as an Airflow task, after detection (the marts are currently built by `make dbt` only)
 
 ## Phase 4 — Streaming (near-real-time)
 

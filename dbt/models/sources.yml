@@ -1,0 +1,34 @@
+version: 2
+
+sources:
+  - name: lake
+    description: >
+      Delta tables written by the Spark pipeline, read in place with DuckDB's
+      delta extension. dbt owns nothing here — these are the pipeline's outputs,
+      and the marts are a read-only projection of them.
+    schema: main
+    tables:
+      - name: sar_candidates
+        description: "Gold: one row per account per rule per episode (see docs/aml_rules.md)."
+        meta:
+          external_location: "delta_scan('{{ env_var('AML_LAKE_DIR', 'data/lake') }}/gold/sar_candidates')"
+
+      - name: transactions
+        description: "Silver: typed, validated, PII-masked transactions."
+        meta:
+          external_location: "delta_scan('{{ env_var('AML_LAKE_DIR', 'data/lake') }}/silver/transactions')"
+
+      - name: quarantine
+        description: "Silver: rejected rows kept as raw strings, with failure_reason."
+        meta:
+          external_location: "delta_scan('{{ env_var('AML_LAKE_DIR', 'data/lake') }}/silver/quarantine')"
+
+      - name: accounts
+        description: "Silver: account dimension, PII masked per config/pii_registry.yaml."
+        meta:
+          external_location: "delta_scan('{{ env_var('AML_LAKE_DIR', 'data/lake') }}/silver/accounts')"
+
+      - name: reconciliation
+        description: "Gold: per-batch control totals proving bronze = silver + quarantine."
+        meta:
+          external_location: "delta_scan('{{ env_var('AML_LAKE_DIR', 'data/lake') }}/gold/reconciliation')"

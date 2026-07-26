@@ -12,10 +12,17 @@ tables:
         strategy: sha256_salted
   accounts:
     note: >
-      Dimension consumed read-only for referential checks; not yet re-published
-      to Silver. account_number and name are PII and must be masked before any
-      analyst-facing copy exists — which first happens in Phase 3, when the dbt
-      marts are built. Until then no masked copy exists because no copy exists.
+      Published to Silver as a masked dimension so the dbt marts can carry
+      account attributes (region, persona) without ever holding an identifier.
+      The raw CSV is still read directly for referential checks, which needs no
+      PII at all — only account_id.
+    masked_columns:
+      - column: account_number
+        output: account_number_hash
+        strategy: sha256_salted   # salt from AML_MASKING_SALT env var (crypto-grade, never committed)
+      - column: name
+        output: name_hash
+        strategy: sha256_salted
     sensitive_columns: [account_number, name]
   customers:
     note: >

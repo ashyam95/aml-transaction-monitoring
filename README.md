@@ -14,6 +14,11 @@ behavior are *measured*, not assumed. Design docs:
 [data generator](docs/datagen_design.md) ·
 [pipeline](docs/pipeline_design.md) · [roadmap](ROADMAP.md).
 
+**Analyst layer:** `make dbt` builds four marts in DuckDB — alerts per rule per
+day, enriched SAR candidates, per-account risk rollups, and data-quality by
+reason — reading the Delta tables in place with no export step. Account
+attributes come from a masked dimension, so no mart ever holds an identifier.
+
 **Reference:** [AML rules](docs/aml_rules.md) (what each rule detects and how
 well it measures up) · [governance](docs/governance.md) (classification,
 masking, access tiers, retention) ·
@@ -72,6 +77,8 @@ make pipeline   # Bronze + Silver over data/raw -> Delta tables in data/lake/
 make lint       # ruff: fix lint + imports, then format
 make docs       # regenerate docs/data_dictionary.md from config metadata
 make timetravel # reconstruct a Gold table as it stood at an earlier version
+make dbt        # build the analyst marts in DuckDB over the Delta lake
+make dbt-docs   # model lineage graph + column docs at localhost:8080
 ```
 
 `make pipeline` prints a run summary (rows ingested, Silver vs quarantine

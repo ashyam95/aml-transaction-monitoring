@@ -1,0 +1,170 @@
+version: 2
+
+# Every mart declares an enforced contract: dbt compares the model's actual
+# output columns and types against what is declared here and fails the build on
+# a mismatch, before anything is published. It is the same idea as the Bronze
+# header gate in src/pipeline/bronze.py — declare the shape, compare, fail loud —
+# applied at the other end of the stack, and it is exactly the comparison
+# docs/concepts/schema-enforcement.md draws. A mart is an interface other people
+# build on; renaming a column or widening a type should break the build, not a
+# dashboard.
+models:
+  - name: alerts_daily
+    description: "Alert volume per rule per day — the AML team's headline series."
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: alert_date
+        data_type: date
+        description: "Day the alert's pattern started."
+        data_tests: [not_null]
+      - name: rule_id
+        data_type: varchar
+        description: "Which detection rule fired."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["R1_structuring", "R2_layering", "R3_velocity", "R4_draining"]
+      - name: alerts
+        data_type: bigint
+        description: "Alerts raised that day — one per account per episode."
+        # `positive` and `unique_combination` are custom generic tests defined in
+        # macros/generic_tests.sql — cheaper than a dbt_utils dependency for two
+        # assertions, and they show what a generic test actually is.
+        data_tests: [not_null, positive]
+      - name: accounts
+        data_type: bigint
+        description: "Distinct accounts alerted; below `alerts` when one account has several episodes."
+        data_tests: [not_null, positive]
+      - name: avg_window_hours
+        data_type: double
+        description: "Mean span of the episodes that fired."
+      - name: max_window_hours
+        data_type: double
+        description: "Widest episode span; must stay inside the rule's own window (see tests/)."
+    data_tests:
+      - unique_combination:
+          arguments:
+            combination_of_columns: [alert_date, rule_id]
+
+  - name: sar_candidates_enriched
+    description: >
+      Alerts joined to the masked account dimension. Analyst-facing, and carries
+      no raw identifier by construction — the dimension is masked upstream in
+      Silver, so this model has nothing to unmask.
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: account_id
+        data_type: varchar
+        description: "Account the alert is raised against."
+        data_tests: [not_null]
+      - name: rule_id
+        data_type: varchar
+        data_tests: [not_null]
+      - name: alert_date
+        data_type: date
+      - name: window_start
+        data_type: timestamp with time zone
+        description: "Start of the episode that fired."
+      - name: window_end
+        data_type: timestamp with time zone
+      - name: window_hours
+        data_type: double
+        description: "Span of the episode; bounded by the rule's own window."
+        data_tests: [not_null]
+      - name: evidence
+        data_type: varchar
+        description: "JSON of the numbers that triggered the rule; keys vary by rule."
+      - name: detected_at
+        data_type: timestamp with time zone
+      - name: customer_id
+        data_type: varchar
+        description: "Owning customer — a join key, not an identifier."
+      - name: persona
+        data_type: varchar
+        description: "Behavioural profile from the generator; not identifying."
+      - name: region
+        data_type: varchar
+      - name: opened_on
+        data_type: date
+      - name: account_number_hash
+        data_type: varchar
+        description: >
+          Salted SHA-256 of the account number. Confirms a match for someone who
+          already holds the salt; reveals nothing without it.
+
+  - name: account_risk
+    description: >
+      One row per alerted account: how many rules fired, how often, over what
+      span. An account tripping several distinct rules is a stronger signal than
+      one tripping the same rule repeatedly.
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: account_id
+        data_type: varchar
+        data_tests: [not_null, unique]
+      - name: customer_id
+        data_type: varchar
+      - name: persona
+        data_type: varchar
+      - name: region
+        data_type: varchar
+      - name: alerts
+        data_type: bigint
+        data_tests: [not_null, positive]
+      - name: distinct_rules
+        data_type: bigint
+        description: "Count of distinct rules fired — the cross-rule signal."
+        data_tests: [not_null, positive]
+      - name: rules_fired
+        data_type: varchar[]
+        description: "Sorted list of the rules that fired for this account."
+      - name: first_alert_at
+        data_type: timestamp with time zone
+      - name: last_alert_at
+        data_type: timestamp with time zone
+
+  - name: data_quality_daily
+    description: >
+      Quarantine volume by reason by batch date, at (batch_date, reason) grain.
+      `batch_quarantined` is a batch-level attribute repeated across reason rows
+      — sum `occurrences`, or take batch_quarantined distinct per batch.
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: batch_date
+        data_type: date
+        data_tests: [not_null]
+      - name: reason
+        data_type: varchar
+        description: "One quarantine check that rejected the row."
+        data_tests:
+          - not_null
+          - accepted_values:
+              # Mirrors pipeline.silver.QUARANTINE_REASONS; a new check that
+              # never reaches the mart, or a typo, fails here.
+              arguments:
+                values:
+                  - required_null
+                  - "cast:amount"
+                  - "cast:event_ts"
+                  - nonpositive_amount
+                  - future_timestamp
+                  - unknown_account
+                  - balance_break
+                  - duplicate_txn
+      - name: occurrences
+        data_type: bigint
+        description: "Rows hit by this reason on this date; a row failing two checks counts in both."
+        data_tests: [not_null, positive]
+      - name: batch_quarantined
+        data_type: bigint
+        description: "Distinct rows rejected in the batch. Repeated across the batch's reason rows — do not sum."
+        data_tests: [not_null, positive]
