@@ -155,6 +155,56 @@ def layering_join(spark, lake: str, *, salt_buckets: int = 0) -> DataFrame:
     )
 
 
+def type_aggregation(spark, lake: str, *, salt_buckets: int = 0) -> DataFrame:
+    """Aggregate by `txn_type`, where this dataset's only real hot key lives.
+
+    Skew is about one key holding a large *share of the data*, and account
+    keys here do not: 10,000 accounts over 2.9M rows leaves the biggest at
+    ~0.05%, which is why R2's join never needed salting. `txn_type` is the
+    opposite — PAYMENT is 78.65% of Silver, so hashing it to a partition puts
+    four fifths of the work on one task while the rest idle.
+
+    Salting a `groupBy` cannot replicate a small side, because there isn't
+    one. It aggregates per (key, salt) and folds the partials together
+    afterwards: the hot key becomes `salt_buckets` medium ones, and the second
+    pass is tiny because it runs over one row per (key, salt).
+    """
+    df = _silver(spark, lake)
+    if not salt_buckets:
+        return df.groupBy("txn_type").agg(F.count("*").alias("n"), F.sum("amount").alias("total"))
+
+    partials = (
+        _with_salt(df, "txn_id", salt_buckets)
+        .groupBy("txn_type", "_salt")
+        .agg(F.count("*").alias("n"), F.sum("amount").alias("total"))
+    )
+    return partials.groupBy("txn_type").agg(F.sum("n").alias("n"), F.sum("total").alias("total"))
+
+
+def type_join(spark, lake: str, *, salt_buckets: int = 0) -> DataFrame:
+    """Join 2.9M rows to a category dimension on the hot key, without aggregating.
+
+    This is where salting finally has something to do. `groupBy` is immune to a
+    hot key because Spark combines map-side first, so only one pre-aggregated
+    row per key per partition ever crosses the network. A join has nothing to
+    combine: every one of PAYMENT's 2.2M rows has to travel to whichever task
+    owns that key.
+
+    Broadcast is disabled by the caller, which is what makes this a sort-merge
+    join. On a five-row dimension that is artificial; the *shape* — a large
+    table joined on a low-cardinality, unevenly distributed key — is not, and
+    is what a fact-to-fact join on a status or category column looks like.
+    """
+    txns = _silver(spark, lake)
+    labels = spark.createDataFrame(
+        [("PAYMENT", "retail"), ("CASH_OUT", "cash"), ("DEBIT", "retail"), ("TRANSFER", "wire")],
+        "txn_type string, family string",
+    )
+    if salt_buckets:
+        return salted_join(txns, labels, "txn_type", "txn_id", salt_buckets)
+    return txns.join(labels, "txn_type")
+
+
 def partition_scan(spark, lake: str, batch_id: str | None) -> DataFrame:
     """Silver is partitioned by `batch_id`; pruning is the whole reason why.
 

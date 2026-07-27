@@ -19,7 +19,16 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
-from bench.experiments import Arm, Experiment, account_join, layering_join, masking, partition_scan
+from bench.experiments import (
+    Arm,
+    Experiment,
+    account_join,
+    layering_join,
+    masking,
+    partition_scan,
+    type_aggregation,
+    type_join,
+)
 from bench.runner import run_variant
 
 # Runtime AQE can rewrite a sort-merge join back into a broadcast one, which
@@ -56,26 +65,68 @@ def experiments(lake: str, raw: str, one_batch: str) -> list[Experiment]:
             ],
         ),
         Experiment(
-            name="merchant-skew",
-            question="Is salting still worth writing by hand, now that AQE splits skewed partitions?",
+            name="hot-key-skew",
+            question="PAYMENT is 78.65% of Silver. What does that cost, and does salting still pay?",
             arms=[
                 Arm(
-                    "plain join, AQE off",
-                    lambda s: layering_join(s, lake),
+                    "plain groupBy, AQE off",
+                    lambda s: type_aggregation(s, lake),
                     {**NO_AQE, **WIDE},
-                    "the skew, undefended",
+                    "one key, four fifths of the rows, one task",
                 ),
                 Arm(
-                    "salted join, AQE off",
-                    lambda s: layering_join(s, lake, salt_buckets=16),
+                    "salted two-stage, AQE off",
+                    lambda s: type_aggregation(s, lake, salt_buckets=16),
                     {**NO_AQE, **WIDE},
-                    "hot key spread over 16 buckets, departures replicated",
+                    "aggregate per (key, salt), then fold the partials",
+                ),
+                Arm(
+                    "plain groupBy, AQE on",
+                    lambda s: type_aggregation(s, lake),
+                    {**WIDE, "spark.sql.adaptive.enabled": "true"},
+                    "Spark's adaptive engine, left to do it itself",
+                ),
+            ],
+        ),
+        Experiment(
+            name="hot-key-in-a-join",
+            question="Same hot key, but joined instead of aggregated. Now does salting pay?",
+            arms=[
+                Arm(
+                    "plain sort-merge join",
+                    lambda s: type_join(s, lake),
+                    {**NO_AQE, **WIDE, **FORCE_SHUFFLE},
+                    "PAYMENT's 2.2M rows all travel to one task",
+                ),
+                Arm(
+                    "salted sort-merge join",
+                    lambda s: type_join(s, lake, salt_buckets=16),
+                    {**NO_AQE, **WIDE, **FORCE_SHUFFLE},
+                    "the hot key spread over 16, dimension replicated 16x",
                 ),
                 Arm(
                     "plain join, AQE on",
+                    lambda s: type_join(s, lake),
+                    {**WIDE, **FORCE_SHUFFLE, "spark.sql.adaptive.enabled": "true"},
+                    "adaptive skew-join splitting, left to itself",
+                ),
+            ],
+        ),
+        Experiment(
+            name="r2-join-shape",
+            question="Does R2's account self-join need defending against merchant skew?",
+            arms=[
+                Arm(
+                    "plain join",
                     lambda s: layering_join(s, lake),
-                    {**WIDE, "spark.sql.adaptive.enabled": "true"},
-                    "Spark splits skewed partitions itself",
+                    {**NO_AQE, **WIDE},
+                    "account keys are evenly spread; the amount filter prunes first",
+                ),
+                Arm(
+                    "salted join",
+                    lambda s: layering_join(s, lake, salt_buckets=16),
+                    {**NO_AQE, **WIDE},
+                    "the same defence applied where there is nothing to defend",
                 ),
             ],
         ),

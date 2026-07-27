@@ -103,3 +103,47 @@ class TestTheMaskingArmsAreComparable:
         assert native == udf
         assert native["T0"] == hashlib.sha256((salt + "ACC000001").encode()).hexdigest()
         assert native["T2"] is None, "a null identifier must stay null, not hash the string 'None'"
+
+
+class TestSaltedAggregationIsTheSameAggregation:
+    """Two-stage aggregation is the other half of salting, and the commoner half.
+
+    You cannot replicate the small side of a `groupBy` — there isn't one. The
+    technique instead aggregates per (key, salt), then folds the partials
+    together. It only counts as an optimisation if the folded answer equals the
+    plain one.
+    """
+
+    @pytest.fixture
+    def hot_key_lake(self, spark, tmp_path):
+        # 80/20, the shape `txn_type` actually has: PAYMENT is 78.65% of Silver.
+        rows = [(f"T{i}", "PAYMENT" if i % 5 else "DEBIT", float(i % 97)) for i in range(500)]
+        lake = tmp_path / "lake"
+        spark.createDataFrame(rows, "txn_id string, txn_type string, amount double").write.format(
+            "delta"
+        ).mode("overwrite").save(str(lake / "silver" / "transactions"))
+        return str(lake)
+
+    def _as_dict(self, df):
+        return {r.txn_type: (r.n, r.total) for r in df.collect()}
+
+    def test_salted_and_plain_agree(self, spark, hot_key_lake):
+        from bench.experiments import type_aggregation
+
+        plain = self._as_dict(type_aggregation(spark, hot_key_lake))
+        salted = self._as_dict(type_aggregation(spark, hot_key_lake, salt_buckets=16))
+
+        assert plain.keys() == salted.keys()
+        for key in plain:
+            assert plain[key][0] == salted[key][0], f"row count differs for {key}"
+            # Floating-point addition is not associative, so re-ordering the
+            # sum can move the last bits. Exact equality would be the wrong
+            # assertion here, and pretending otherwise would make this test
+            # flaky rather than strict.
+            assert plain[key][1] == pytest.approx(salted[key][1], rel=1e-12)
+
+    def test_the_hot_key_really_dominates_the_fixture(self, spark, hot_key_lake):
+        from bench.experiments import type_aggregation
+
+        counts = self._as_dict(type_aggregation(spark, hot_key_lake))
+        assert counts["PAYMENT"][0] / sum(v[0] for v in counts.values()) > 0.75
