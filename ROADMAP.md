@@ -84,6 +84,23 @@ where dbt makes column lineage tractable over SQL.
 - [x] Verified for real: worker registered (2 cores / 2 GiB), a full DAG day ran as five separate applications on the cluster (bronze, silver, reconcile, detect, lineage), reading and writing Delta through the shared mount
 - [x] Concepts note: driver/executor topology, the three failure modes, and what standalone lacks vs YARN/K8s
 
+**3c-prep. Scale the generator** ✅
+- [x] Counterparty selection is O(1) per draw instead of an O(n²) dict of lists — the wall that made a large world impossible (400M references at 20k accounts)
+- [x] Byte-identical output, proven by a new checked-in dataset fingerprint rather than asserted
+- [x] `config/datagen.stress.yaml`: 10,000 accounts over 90 days — 1,821,174 rows at the time, 2,879,772 once salary stopped being dropped as an overdraft (see 3c-prep(b)); the config header carries the current measurements
+- [x] `make datagen CONFIG=...` selects the world size
+- [x] **Pipeline verified end to end on 1.82M rows**, not just generation: zero-loss holds, 90/90 batches reconcile, quarantine stays 1.0/1.0, 805s with stock settings and 0.1 GB driver RSS
+- [x] **Ground-truth integrity fixed.** The drain used to predict its amount at injection time, leaving 1-4% of margin against background outbound that averaged 16,433 versus 4,766 of margin; the Ledger dropped it as an overdraft while the label survived, so the answer key claimed transactions absent from the data and evaluation scored them as misses (R4 read recall 0.53 at scale for this reason, not because detection regressed). The drain now carries only the share it takes and the Ledger resolves it against the real balance
+- [x] `verify_labels()` fails the generator loudly when a label outlives its transactions — the invariant was already asserted in a test that only ran on the dev profile, where it never tripped
+
+**3c-prep(b). Salary comes from outside the bank** ✅
+- [x] Payday is a `CASH_IN` with a null `orig_account` instead of a `TRANSFER` out of a randomly chosen customer — no account inside the modelled bank is debited to pay someone's wages
+- [x] Each worker's salary is drawn once from a `salary:{account_id}` stream, so it is the same every payday and still changes with the master seed
+- [x] `PersonaStrategy` takes the `RngFactory` by constructor injection, which is what makes a per-account (rather than per-account-per-day) trait expressible at all
+- [x] **The world can now fund itself.** The old shape had the "employer" paying a wage they usually could not afford, so the Ledger dropped the salary, so the worker went broke, so their spending was dropped too: 26% of all background transactions vanished and 261 of 500 accounts ended the month under $50. Now 9.4% and 113
+- [x] **Both open scale defects closed by this one change.** On 2.88M rows: R4 draining recall 0.63 → **1.00** (60/60 injected drains caught, zero misses of any kind), and R3 velocity precision 0.14 → **0.65** — the erratic balances were poisoning the velocity baselines as well. R1 and R2 stay 1.00/1.00, quarantine stays 1.00/1.00 on 22,763 corrupted rows
+- [x] Fingerprints deliberately re-pinned (dev 1,121 rows, full 50,550) and every measured number in the docs re-measured against the new data
+
 **3c. Performance, measured**
 - [ ] `docs/performance.md`: broadcast vs shuffle join, salting skewed merchants, partitioning, native-vs-UDF masking benchmark — measured on the real cluster via the Spark UI
 - [ ] Parquet source option (`batch_format` knob + Bronze format branch): CSV-vs-parquet ingest benchmark, plus the enforcement contrast (header gate vs embedded-schema comparison) documented in concepts
@@ -134,19 +151,20 @@ change that deserved its own review.
 - [x] Invariant test: an alert can never span more than the window its rule looks at
 
 The defect was **latent on the seeded dataset** — no account matches one rule
-in two separated episodes, so alert counts are unchanged (R1 5, R2 14, R3 7,
-R4 10) and every window already sat inside its rule's bound. It is proven by
-tests that construct a repeat offender, which is what the generator cannot
-currently produce.
+in two separated episodes, so alert counts were unchanged (R1 5, R2 14, R3 7,
+R4 10 at the time) and every window already sat inside its rule's bound. It is
+proven by tests that construct a repeat offender, which is what the generator
+cannot currently produce.
 
 ## Backlog (unscheduled)
 
 - [ ] Repeat-offender scenarios: the generator gives each scenario a disjoint account and runs 30 days, so no account ever triggers the same rule twice in separated episodes. Real AML data is full of repeat offenders, and their absence is why the 2e window defect stayed invisible in the fixture — a `repeat` knob (inject the same typology N times on one account, weeks apart) would exercise episode splitting, alert dedup, and case-management grouping for real
 - [ ] "Bad file day" writer-level corruption (truncated/garbled batch files)
-- [ ] Stable per-account salary amounts
 - [ ] Cross-account structuring scenario (spread over one customer's accounts) + matching detection
 - [ ] `datagen.dev.yaml` / `datagen.full.yaml` / `datagen.stress.yaml` profiles
 - [ ] Evaluate upgrade to Spark 4.x + Delta 4.x (raises minimum Java to 17, adds Java 21 support)
 - [ ] Schema contract evolution policy (allowed changes, versioning, deprecation windows)
+- [ ] R3 velocity precision is 0.65 at 10,000 accounts against 0.67 at 500 — close enough that the rule now looks scale-stable, but it has only been measured at two sizes. Worth a third point (and a look at whether the remaining false positives are the same busy-merchant population at both scales) before claiming the thresholds generalise
+- [ ] Streaming generator writer: the simulator holds every Transaction in memory and materialises one DataFrame (~1.4 GB per million rows, measured at 2.88M), so ~5M rows is the ceiling on a 15 GB machine. Writing per-day and discarding needs the Ledger's global timestamp ordering and the corruption pass reworked — a real redesign, not a tweak
 - [ ] Scale-harden evaluation: metrics via distributed joins instead of driver-side collect of quarantined rows (dev-only today, breaks at production volume)
 - [ ] Column-level lineage: run the OpenLineage Spark listener (plan-derived) + Marquez in Compose, and compare captured vs declared vs parsed lineage in the concepts note

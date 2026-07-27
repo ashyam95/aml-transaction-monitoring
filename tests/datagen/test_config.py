@@ -40,3 +40,20 @@ def test_rejects_corruption_rate_out_of_bounds():
     d["corruption"]["rates"]["null_fields"] = 1.5
     with pytest.raises(ConfigError, match="null_fields"):
         config_from_dict(d)
+
+
+def test_every_shipped_config_profile_loads():
+    """A profile nobody runs in CI is a profile that quietly rots.
+
+    Loading is cheap and catches the whole class of "someone edited the stress
+    config and it no longer parses" — which would otherwise only surface when
+    someone tried to generate a large world.
+    """
+    from pathlib import Path
+
+    profiles = sorted(Path("config").glob("datagen*.yaml"))
+    assert profiles, "no datagen configs found"
+    for profile in profiles:
+        config = load_config(profile)
+        assert config.n_accounts > 0 and config.n_days > 0, f"{profile} has an empty world"
+        assert config.scenarios, f"{profile} injects no scenarios — nothing to detect"

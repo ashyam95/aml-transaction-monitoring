@@ -80,7 +80,7 @@ def build_population(config: DatagenConfig, rng_factory: RngFactory) -> Populati
         customers.append(customer)
         for _ in range(k):
             persona_name = personas_left.pop(0)
-            persona = PERSONAS.create(persona_name)
+            persona = PERSONAS.create(persona_name, rngf=rng_factory)
             accounts.append(
                 Account(
                     account_id=f"ACC{len(accounts):06d}",

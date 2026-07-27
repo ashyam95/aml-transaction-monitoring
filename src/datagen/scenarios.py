@@ -249,9 +249,12 @@ class VelocityBurstScenario(ScenarioStrategy):
 class DrainingScenario(ScenarioStrategy):
     """Weeks of deposits, then one transfer emptying the account, then silence.
 
-    The drain fraction is computed against opening balance plus the scenario's
-    own accumulated deposits — a known quantity at injection time — leaving a
-    buffer that absorbs the target's near-zero background spending.
+    The drain carries a *share*, not an amount: the Ledger resolves it against
+    whatever the account actually holds when the transfer lands. Predicting
+    that balance here is impossible — background traffic keeps changing it —
+    and getting it wrong meant the Ledger dropped the drain as an overdraft
+    while its label survived, so the answer key claimed a transaction that was
+    never written.
     """
 
     name = "draining"
@@ -300,11 +303,18 @@ class DrainingScenario(ScenarioStrategy):
         fraction = float(rng.uniform(f_lo, f_hi))
         available = target.opening_balance + sum(t.amount for t in txns)
         dest = _pick(rng, [a for a in accounts if a.account_id != target.account_id])
+        # The amount is left to the Ledger: a drain takes this share of whatever
+        # the account actually holds at that moment. Computing it here would mean
+        # predicting a balance that background activity has not finished changing
+        # — and when the prediction was too high the Ledger dropped the drain as
+        # an overdraft while the label survived, so ground truth claimed a
+        # transaction that was never written.
         drain = Transaction(
             txn_id=_txn_id(rng),
             event_ts=drain_ts,
             txn_type="TRANSFER",
-            amount=round(fraction * available, 2),
+            amount=None,
+            amount_fraction=fraction,
             orig_account=target.account_id,
             dest_account=dest.account_id,
             orig_name=target.name,
@@ -321,6 +331,8 @@ class DrainingScenario(ScenarioStrategy):
             params={
                 "opening_balance": target.opening_balance,
                 "accumulated": round(available - target.opening_balance, 2),
+                # The share taken; the realised amount depends on the balance at
+                # drain time and is read from the data, not predicted here.
                 "drain_fraction": fraction,
                 "drain_day": drain_day.isoformat(),
             },

@@ -58,7 +58,9 @@ Spark ──► Delta tables ──► DuckDB reads them in place ──► dbt 
 
 **No export step.** DuckDB's `delta` extension reads the Delta tables directly,
 so sources point at `data/lake/**` and the marts always reflect the current
-table version. A 41k-row Silver scan is ~0.9s, a partition-filtered count 0.02s.
+table version. Scanning and aggregating all 50k Silver rows takes ~0.02s, and a
+batch-filtered count ~0.01s — at this size the Delta log read dominates, not
+the data.
 The alternative — exporting Gold to parquet for dbt to read — would add a copy
 that can go stale and a step that can fail silently.
 

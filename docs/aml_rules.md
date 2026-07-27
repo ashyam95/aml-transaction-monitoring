@@ -156,10 +156,10 @@ F.coalesce(F.sum("daily_count").over(trailing), F.lit(0))
 Dividing by a fixed `baseline_days` instead was the original implementation and
 it was wrong: a five-day-old account divided its five days of history by 30,
 producing a near-zero baseline that *any* activity exceeded fivefold. That is
-the **cold-start problem**, and it flagged 194 accounts on the first run.
-`min_history_days: 3` is the second half of the fix — a learning period during
-which an account is not judged at all. Together they took candidates from 194
-to 7.
+the **cold-start problem**, and it flagged 194 accounts on the first run —
+against 4 that were actually labelled. `min_history_days: 3` is the second half
+of the fix: a learning period during which an account is not judged at all.
+Together they took candidates from 194 to single digits.
 
 **Thresholds** (`baseline_days: 30`, `multiplier: 5`, `min_daily: 10`,
 `min_history_days: 3`).
@@ -171,17 +171,17 @@ to 7.
 | Measured | Value |
 |---|---|
 | Expected accounts (labelled) | 4 |
-| Flagged | 7 |
+| Flagged | 6 |
 | Caught | 4 |
 | Recall | 1.00 |
-| Precision | 0.57 |
-| Scenario-aware precision | 0.71 |
+| Precision | 0.67 |
+| Scenario-aware precision | 0.83 |
 
 **Reading the two precisions.** Raw precision counts every unlabelled account as
 a false positive. *Scenario-aware* precision forgives an account that is
 genuinely part of some injected scenario but was expected to trigger a
 different rule — R2 and R3 legitimately overlap when a mule both bursts and
-forwards. The gap between 0.57 and 0.71 is exactly that overlap; the remaining
+forwards. The gap between 0.67 and 0.83 is exactly that overlap; the remaining
 gap to 1.00 is real false positives — busy merchants having an unusual day.
 
 **Limitations.** This is the rule an analyst team would complain about. It is
@@ -231,9 +231,13 @@ outbound activity in the next 7 days. Zero means the account went dark.
 
 **Reading these.** Raw precision 0.30 with scenario-aware precision 1.00 means
 *every* extra flag was an account genuinely involved in an injected scenario —
-mostly the recipient side of a drain, which by construction receives the funds
-and is labelled but is not the account the rule is expected to name. Not noise:
-adjacency. Worth surfacing to an investigator, wrong to count as a hit.
+and on the seeded dataset all seven are **layering accounts**, not draining
+ones. That follows from the typologies overlapping rather than from a weak
+threshold: a layering hop forwards 90–99% of what it just received, which *is*
+one transfer taking nearly the whole balance, and when the chain ends the
+account goes quiet. R4's definition is satisfied on its own terms. Not noise:
+adjacency. Worth surfacing to an investigator, wrong to count as a hit for a
+rule scored on drained mules.
 
 ---
 
@@ -244,8 +248,8 @@ The quarantine is evaluated with the same rigour as the rules, against
 
 | Measured | Value |
 |---|---|
-| Rows corrupted | 314 |
-| Rows quarantined | 314 |
+| Rows corrupted | 394 |
+| Rows quarantined | 394 |
 | Recall | 1.00 |
 | Precision | 1.00 |
 | Per-reason match rate | 1.00 for all six corruption types |

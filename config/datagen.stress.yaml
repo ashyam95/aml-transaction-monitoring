@@ -1,0 +1,165 @@
+# =============================================================================
+# STRESS profile — a dataset big enough for performance work to mean anything
+#
+#   make datagen CONFIG=config/datagen.stress.yaml
+#
+# Measured output: 2,879,772 transactions from 10,000 accounts over 90 days —
+# 57x the default world, 320 injected scenarios, 22,845 corrupted rows, 404 MB
+# across 90 batch files. That scale is the point: on 50k rows a broadcast join
+# and a shuffle join both finish in under a second, so any "optimisation"
+# measured there is noise. Here the small_merchant persona produces a genuinely
+# skewed key distribution and the layering self-join has to cope with it.
+#
+# Measured cost on 4 cores / 15 GB: 114s to generate, 24s to write, 4.0 GB peak
+# RSS. Generation is single-threaded Python, so it scales with account-days.
+# The whole pipeline over this dataset takes ~830s end to end.
+#
+# The remaining ceiling is memory, not CPU: the simulator holds every
+# Transaction in memory and then materialises one pandas DataFrame, so RSS
+# grows linearly (~1.4 GB per million rows, measured at 2.88M). Past ~5M rows it
+# would need a streaming writer — generate a day, write it, discard it — which
+# is a real redesign, because the Ledger stamps balances in global timestamp
+# order and corruption runs over the whole set. Noted in the roadmap backlog
+# rather than pretended away.
+#
+# Scenario counts scale with the world so detection still has something to
+# find: injected typologies stay at roughly the same rate per account.
+# =============================================================================
+
+
+# Master seed for ALL randomness (amounts, timestamps, PII, scenario picks).
+# Change it to get a completely different — but equally reproducible — world.
+# Keep it fixed while debugging so everyone sees the exact same data.
+seed: 42
+
+simulation:
+  # First day of generated activity; batches are dated from here onward.
+  start_date: 2026-01-01
+  # How many daily batches to generate. Longer = more history for baselines
+  # (velocity rule needs ~30 days) but slower runs and bigger output.
+  n_days: 90
+  # Size of the world. ~100 txns/account/month with the default persona mix,
+  # so 500 accounts ≈ 50k rows. Raise to 100k+ accounts for Spark-scale data.
+  n_accounts: 10000
+
+# The cash-reporting threshold (in currency units) that structuring criminals
+# deliberately stay under. Detection rules must use this SAME value — if the
+# two ever disagree, injected structuring becomes invisible to the rules.
+reporting_threshold: 200000
+
+customers:
+  # How many accounts one customer owns: {n_accounts_owned: share_of_customers}.
+  # Must sum to 1.0. More multi-account customers = more room for cross-account
+  # patterns (and future cross-account detection). All-1s = simple 1:1 world.
+  accounts_per_customer:
+    1: 0.80
+    2: 0.15
+    3: 0.05
+
+# Share of accounts per behavior profile. Must sum to 1.0.
+#   salaried_worker : one salary credit a month — same amount each payday,
+#                     arriving from outside the bank — plus small daily debits
+#   small_merchant  : many small inbound payments daily — creates the skewed
+#                     hot keys that the Spark salting work needs; raise this
+#                     share to make skew (and merchant false positives) worse
+#   casual_user     : sparse, irregular, small amounts
+#   dormant_mule    : near-silent accounts; scenarios recruit these as targets,
+#                     so keep at least a few percent or scenarios fall back to
+#                     noisier accounts and get harder to see
+persona_mix:
+  salaried_worker: 0.55
+  small_merchant: 0.15
+  casual_user: 0.25
+  dormant_mule: 0.05
+
+# -----------------------------------------------------------------------------
+# Injected AML typologies (the "answer key" patterns detection must find).
+# `count` = how many independent instances to inject across the whole run.
+# 0 disables a scenario (a fully clean dataset is valid and useful for
+# measuring false positives). Every injected txn is recorded with its exact
+# parameters in ground_truth/labels.csv — which the pipeline never reads.
+# Keep counts low: in reality well under 1% of traffic is suspicious, and the
+# end-to-end test enforces flagged/total < 5%.
+# -----------------------------------------------------------------------------
+scenarios:
+  # Structuring (smurfing): several cash deposits, each just UNDER the
+  # reporting threshold, into one account within one time window.
+  structuring:
+    count: 100
+    min_txns: 3          # deposits per instance: k drawn from [min, max]
+    max_txns: 8
+    amount_band: [0.80, 0.99]   # each deposit = this fraction of the threshold;
+                                # narrow it toward 0.99 for blatant, easy-to-catch
+                                # structuring; widen toward 0.5 to make rules sweat
+    window_hours: 24     # all k deposits land inside this window; must be <=
+                         # the detection rule's window or recall drops
+
+  # Layering: placement deposit -> chain of rapid forwards through quiet
+  # accounts -> cash-out. Each hop forwards slightly less than it received
+  # (self-funding: the ledger would drop an overdrawing hop).
+  layering:
+    count: 80
+    min_depth: 2         # hops in the chain (intermediary accounts + 1)
+    max_depth: 4         # deeper = harder for simple 1-hop detection
+    forward_fraction: [0.90, 0.99]  # share of received funds each hop forwards;
+                                    # closer to 1.0 = cleaner signal for R2
+    max_hop_delay_minutes: 30  # gap between hops; smaller = "faster" laundering,
+                               # easier for a 1h-window rule to connect
+    placement_band: [0.5, 2.0]  # initial deposit as multiple of the reporting
+                                # threshold (deliberately large — placement of
+                                # dirty cash, will also trip threshold checks)
+
+  # Velocity burst: a quiet account suddenly receives a flood of small
+  # deposits in one day. About COUNT, not amount — deposits stay far below
+  # the threshold so bursts never masquerade as structuring.
+  velocity_burst:
+    count: 80
+    burst_txns: [15, 30]  # deposits in the burst; must dwarf the target's
+                          # baseline (casual users average <1 txn/day)
+    burst_hours: 12       # burst duration within the day
+    amount_mean: 3.5      # lognormal parameters of each deposit — these give
+    amount_sigma: 0.6     # amounts of roughly 20-100, i.e. everyday-small
+
+  # Draining: deposits accumulate for weeks, then ONE transfer empties the
+  # account, then silence. Targets dormant mules (their near-zero spending
+  # can't eat the drain's small buffer before the drain executes).
+  draining:
+    count: 60
+    accumulation_txns: [4, 8]   # deposits during the build-up phase
+    accumulation_amount_band: [0.1, 0.4]  # each deposit as fraction of the
+                                          # reporting threshold (mid-size,
+                                          # not structuring-shaped)
+    drain_fraction: [0.96, 0.99]  # share of the built-up balance taken by the
+                                  # final transfer; must stay < 1.0 to leave a
+                                  # buffer for background spending
+
+# -----------------------------------------------------------------------------
+# Deliberate data damage, applied AFTER generation, mimicking real extract
+# failures. Every damaged row is logged to ground_truth/corruptions.csv so
+# the quarantine layer can be tested exactly: all damaged rows caught, zero
+# clean rows caught.
+# -----------------------------------------------------------------------------
+corruption:
+  # true = never damage scenario transactions, so injected typologies stay
+  # detectable. Flip to false only for the documented edge-case experiment:
+  # "a corrupted structuring txn gets quarantined and is therefore missed".
+  protect_scenarios: true
+
+  # Per-row probability of each damage type (0 disables, 1 damages every row).
+  # ~0.001-0.002 mirrors realistic dirty-data rates; crank one up to stress a
+  # specific quarantine check. Applied in this order; duplicate_txn runs last
+  # so replayed rows copy already-corrupted state.
+  rates:
+    null_fields: 0.002        # a required field becomes null   -> not-null check
+    nonpositive_amount: 0.001 # amount flips negative or zero   -> range check
+    future_timestamp: 0.001   # event_ts jumps 1-10 years ahead -> timestamp sanity
+    unknown_account: 0.001    # account id that doesn't exist   -> referential integrity
+    balance_break: 0.002      # after-balance stops adding up   -> balance tie-out
+    duplicate_txn: 0.001      # same txn_id appears twice       -> dedup logic
+
+output:
+  # Everything is written under this directory:
+  #   batches/batch_YYYY-MM-DD.csv  - what the pipeline ingests
+  #   accounts.csv, customers.csv   - dimension tables
+  #   ground_truth/                 - the sealed answer key (pipeline never reads)
+  dir: data/raw_stress

@@ -149,10 +149,24 @@ workers look similar but never identical.
 
 | Persona | Behavior sketch |
 |---|---|
-| `salaried_worker` | monthly salary credit on payday, daily small debits, a few bill payments, low balance volatility |
+| `salaried_worker` | monthly salary credit on payday — the same amount every month, arriving from outside the bank — then daily small debits, a few bill payments, low balance volatility |
 | `small_merchant` | many small inbound payments daily (**the skewed keys** for Spark salting work), periodic supplier payouts, cash deposits |
 | `casual_user` | sparse, irregular, small amounts |
 | `dormant_mule` | near-zero background activity; reserved as raw material for scenarios — quiet is realistic for laundering accounts |
+
+**The modelled world has an outside.** Not every credit has a matching debit
+in this bank: a salary, an ATM deposit, a wire from another institution all
+arrive as `CASH_IN` with a null `orig_account` (the mirror of `CASH_OUT`,
+which has a null `dest_account`). Salary was originally a `TRANSFER` out of a
+randomly chosen customer account, and that one shortcut caused two very
+different failures. Economically the world could not fund itself — the
+"employer" usually could not afford the wage, so the Ledger dropped 26% of all
+background transactions and left half the accounts under $50 by month end.
+Analytically it poisoned detection: a drained mule kept being picked as
+somebody's employer and emitted a four-figure outbound days later, breaking
+the silence R4 keys on. Cash entering from outside fixes both, and each
+worker's salary is now drawn once per account rather than redrawn monthly,
+because a salary is a number you *have*.
 
 Default mix keeps ≥98% of transactions clean — mirroring reality, where well
 under 1% of volume is connected to anything reportable. False positives on
@@ -179,12 +193,16 @@ Every scenario emits a `GroundTruthLabel` carrying the exact parameters drawn,
 enabling sensitivity analysis later (e.g. recall vs. detection threshold).
 
 **Self-funding rule.** The Ledger drops any transaction that would overdraw
-its origin account, so every scenario must fund itself: layering forwards
-less than each hop received, draining computes the drain against opening
-balance plus its own accumulated deposits (a known quantity at injection
-time), and deposit-only scenarios are unaffected. The end-to-end test that
-asserts every labeled txn survives into the final table doubles as the
-regression check for this rule.
+its origin account, so every scenario must fund itself: layering forwards less
+than each hop received, and deposit-only scenarios are unaffected. Draining
+cannot be sized in advance at all — the drain sets an `amount_fraction`
+instead of an `amount`, and the Ledger resolves it against the balance
+actually on hand when the transfer lands. Predicting that balance at injection
+time was a real bug: background spending ate the margin, the Ledger dropped
+the drain as an overdraft, and the label survived to claim a transaction that
+was never written. `verify_labels` now refuses to return a result whose labels
+outlive their transactions, and `tests/datagen/test_ground_truth_integrity.py`
+is the regression check.
 
 ---
 
