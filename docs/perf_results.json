@@ -1,0 +1,116 @@
+[
+  {
+    "name": "broadcast-vs-shuffle",
+    "question": "What does hinting the small side of a 2.9M x 10k join actually save?",
+    "variants": [
+      {
+        "label": "broadcast (what Silver does)",
+        "wall_ms": 4250,
+        "input_records": 2866992,
+        "shuffle_read_bytes": 0,
+        "shuffle_write_bytes": 0,
+        "spill_bytes": 0,
+        "max_skew_ratio": 1.8771186440677967,
+        "notes": "F.broadcast() on the account dimension"
+      },
+      {
+        "label": "sort-merge (both thresholds off)",
+        "wall_ms": 19152,
+        "input_records": 2867363,
+        "shuffle_read_bytes": 571857980,
+        "shuffle_write_bytes": 571857980,
+        "spill_bytes": 1169769075,
+        "max_skew_ratio": 9.083333333333334,
+        "notes": "auto-broadcast disabled at plan time and at runtime"
+      }
+    ]
+  },
+  {
+    "name": "merchant-skew",
+    "question": "Is salting still worth writing by hand, now that AQE splits skewed partitions?",
+    "variants": [
+      {
+        "label": "plain join, AQE off",
+        "wall_ms": 5811,
+        "input_records": 5403537,
+        "shuffle_read_bytes": 307687,
+        "shuffle_write_bytes": 307687,
+        "spill_bytes": 0,
+        "max_skew_ratio": 13.4,
+        "notes": "the skew, undefended"
+      },
+      {
+        "label": "salted join, AQE off",
+        "wall_ms": 5553,
+        "input_records": 5403537,
+        "shuffle_read_bytes": 521070,
+        "shuffle_write_bytes": 521070,
+        "spill_bytes": 0,
+        "max_skew_ratio": 16.25,
+        "notes": "hot key spread over 16 buckets, departures replicated"
+      },
+      {
+        "label": "plain join, AQE on",
+        "wall_ms": 5014,
+        "input_records": 5403537,
+        "shuffle_read_bytes": 307687,
+        "shuffle_write_bytes": 307687,
+        "spill_bytes": 0,
+        "max_skew_ratio": 8.273972602739725,
+        "notes": "Spark splits skewed partitions itself"
+      }
+    ]
+  },
+  {
+    "name": "partition-pruning",
+    "question": "What does partitioning Silver by batch_id buy a single-day query?",
+    "variants": [
+      {
+        "label": "full scan (90 batches)",
+        "wall_ms": 682,
+        "input_records": 2856991,
+        "shuffle_read_bytes": 3509,
+        "shuffle_write_bytes": 3509,
+        "spill_bytes": 0,
+        "max_skew_ratio": 1.9448275862068964,
+        "notes": "every partition"
+      },
+      {
+        "label": "one batch (2026-02-15)",
+        "wall_ms": 82,
+        "input_records": 32363,
+        "shuffle_read_bytes": 498,
+        "shuffle_write_bytes": 498,
+        "spill_bytes": 0,
+        "max_skew_ratio": 1.0,
+        "notes": "partition filter pushed into the file listing"
+      }
+    ]
+  },
+  {
+    "name": "masking-native-vs-udf",
+    "question": "What does a Python UDF cost against the same hash computed natively?",
+    "variants": [
+      {
+        "label": "native sha2 (what Silver does)",
+        "wall_ms": 1603,
+        "input_records": 2856991,
+        "shuffle_read_bytes": 0,
+        "shuffle_write_bytes": 0,
+        "spill_bytes": 0,
+        "max_skew_ratio": 1.748792270531401,
+        "notes": "stays inside the JVM"
+      },
+      {
+        "label": "python udf",
+        "wall_ms": 5533,
+        "input_records": 2856991,
+        "shuffle_read_bytes": 0,
+        "shuffle_write_bytes": 0,
+        "spill_bytes": 0,
+        "max_skew_ratio": 2.075985663082437,
+        "notes": "every row serialized to a Python worker and back"
+      }
+    ]
+  }
+]
