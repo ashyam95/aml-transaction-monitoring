@@ -34,6 +34,15 @@ pipeline:
 	PYTHONPATH=src AML_MASKING_SALT=$${AML_MASKING_SALT:-$$($(PYTHON) -c "import secrets; print(secrets.token_hex(32))")} \
 		$(PYTHON) -m pipeline data/raw data/lake
 
+# Performance experiments over the stress lake, measured from Spark's own
+# event log rather than the UI. Needs the stress dataset built first:
+#   make datagen CONFIG=config/datagen.stress.yaml
+#   PYTHONPATH=src $(PYTHON) -m pipeline data/raw_stress data/lake_stress
+# Every variant runs as its own Spark application, so this takes a few minutes.
+# LAKE/RAW override the inputs; SPARK_MASTER sends it to the cluster.
+bench:
+	PYTHONPATH=src $(PYTHON) -m bench $${LAKE:-data/lake_stress} $${RAW:-data/raw_stress}
+
 # Point-in-time reconstruction over the Delta history written by `make
 # pipeline`. TABLE defaults to gold.sar_candidates; run the pipeline twice to
 # have two versions to compare.
