@@ -17,6 +17,9 @@ container's own routable IP. Pinning it to a Compose service name would break
 `docker compose run`: a one-off container does not own that alias, so executors
 would dial the long-running service instead. `SPARK_DRIVER_HOST` overrides it
 for deployments that genuinely need a fixed name.
+
+`SPARK_SHUFFLE_PARTITIONS` overrides how finely shuffles are split. It defaults
+by where you are running, for a measured reason — see `shuffle_partitions`.
 """
 
 from __future__ import annotations
@@ -27,6 +30,12 @@ import os
 from pyspark.sql import SparkSession
 
 LOCAL_MASTER = "local[2]"
+# Small enough that the test suite is not 200 tasks of scheduling overhead per
+# shuffle; far too small for real data. See shuffle_partitions() below.
+LOCAL_SHUFFLE_PARTITIONS = 4
+# Spark's own default, and generous on purpose: AQE can merge partitions that
+# turn out too small, but it cannot split ones that turn out too big.
+CLUSTER_SHUFFLE_PARTITIONS = 200
 
 
 def _delta_jars_baked() -> bool:
@@ -49,6 +58,29 @@ def resolve_master(master: str | None = None) -> str:
     return os.environ.get("SPARK_MASTER") or LOCAL_MASTER
 
 
+def shuffle_partitions(master: str) -> int:
+    """How many pieces a shuffle is split into — a laptop and a cluster differ.
+
+    4 is right for a laptop and the test suite, where 200 tiny tasks per shuffle
+    is pure scheduling overhead. It is wrong for real data: measured on 2.9M
+    rows, the Silver account join spills 1.09 GB to disk at 4 partitions and
+    nothing at 16 (`docs/performance.md`).
+
+    Setting it *too high* is the cheaper mistake, because Adaptive Query
+    Execution coalesces small partitions back together at runtime. It cannot do
+    the reverse — AQE never splits a partition that is too big, so a low value
+    is a floor it cannot lift, which is why 4-with-AQE still spilled the full
+    1.09 GB. Hence a generous cluster default and a small local one.
+    """
+    override = os.environ.get("SPARK_SHUFFLE_PARTITIONS") or ""
+    if override:
+        try:
+            return int(override)
+        except ValueError:
+            raise ValueError(f"SPARK_SHUFFLE_PARTITIONS must be an integer, got {override!r}") from None
+    return LOCAL_SHUFFLE_PARTITIONS if master.startswith("local") else CLUSTER_SHUFFLE_PARTITIONS
+
+
 def cluster_config(master: str) -> dict[str, str]:
     """Driver networking, needed only when executors live in other containers."""
     if master.startswith("local"):
@@ -67,7 +99,7 @@ def build_spark(app_name: str = "aml-pipeline", master: str | None = None) -> Sp
         .appName(app_name)
         .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
         .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog")
-        .config("spark.sql.shuffle.partitions", "4")
+        .config("spark.sql.shuffle.partitions", str(shuffle_partitions(master)))
         .config("spark.ui.showConsoleProgress", "false")
     )
     for key, value in cluster_config(master).items():
