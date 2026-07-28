@@ -101,15 +101,16 @@ where dbt makes column lineage tractable over SQL.
 - [x] **Both open scale defects closed by this one change.** On 2.88M rows: R4 draining recall 0.63 → **1.00** (60/60 injected drains caught, zero misses of any kind), and R3 velocity precision 0.14 → **0.65** — the erratic balances were poisoning the velocity baselines as well. R1 and R2 stay 1.00/1.00, quarantine stays 1.00/1.00 on 22,763 corrupted rows
 - [x] Fingerprints deliberately re-pinned (dev 1,121 rows, full 50,550) and every measured number in the docs re-measured against the new data
 
-**3c. Performance, measured** ✅ (benchmark + doc; cluster re-run outstanding)
+**3c. Performance, measured** ✅
 - [x] **Measured from Spark's event log, not the UI** — `bench/metrics.py` reads stage totals and per-task timings back out of the JSON-lines log, so every number in the doc has a `make bench` behind it instead of a screenshot that dies with the application
 - [x] Delta's snapshot-reconstruction stages are excluded by name: counting them put a constant ~96 KB of shuffle on every arm of every experiment, including a pure map that shuffles nothing, and their one-task stages made the skew ratios meaningless
 - [x] `docs/performance.md` + concepts note: broadcast vs sort-merge, three skew experiments, partition pruning, native-vs-UDF masking
 - [x] **Broadcast hint is worth 545 MB of shuffle and 1.09 GB of spill** on Silver's account join. Forcing the comparison needs *both* auto-broadcast thresholds off — AQE re-broadcasts at runtime, and a benchmark that missed that would report two identical arms
 - [x] **Salting pays in exactly one of three plausible places, and the two misses are the lesson.** A `groupBy` on a 78.65% key shuffles 4.9 KB because Spark combines map-side, so salting made it 10x heavier; R2's account join has no hot key at all (biggest is 0.05%) and a pre-join filter cuts 2.86M rows to 1,392; but the same hot key in a *join* put 3727x the median task's work on one task and spilled 911 MB, which salting took to zero
 - [x] Correctness before timing: the salted join and salted aggregation are both proven to return the plain result, and the UDF arm is proven to compute the same hash as `sha2`
-- [ ] Re-run on the standalone cluster: plan-level numbers (bytes, spill, skew ratio) should carry, wall times will not
-- [ ] `spark.sql.shuffle.partitions` is 4, tuned for a laptop and far too low at 2.9M rows on a real cluster — picking it properly is its own measurement
+- [x] **The one measurement that changed the code.** `spark.sql.shuffle.partitions` was pinned at 4; at 2.9M rows that is the only setting that spills, and it spills 1.09 GB. AQE does not rescue it — it coalesces partitions down and can split skewed ones, but never splits one that is merely too big, so a low value is a floor it cannot lift. `session.py` now derives it from where it runs (4 local, 200 cluster, `SPARK_SHUFFLE_PARTITIONS` overriding), leaving the suite untouched
+- [x] **Verified on the standalone cluster**, driver in a container so the lake sits at the executors' path. Every plan-level number is byte-identical to the local run — 545.4/538.3/512.7/472.1 MB shuffled at 4/16/64/200 partitions, same spill — which is the argument for reporting bytes rather than seconds, falling out of the measurement instead of being asserted. Wall times roughly doubled and re-ranked the partition counts again
+- [x] No claim survived about an *optimal* partition count: the wall-time minimum moved between 16 and 64 across identical runs, so the honest finding is the spill floor, not a winner
 - [ ] Parquet source option (`batch_format` knob + Bronze format branch): CSV-vs-parquet ingest benchmark, plus the enforcement contrast (header gate vs embedded-schema comparison) documented in concepts
 - [ ] Data profiling notebook
 - [ ] Analyst query notebook over the dbt marts

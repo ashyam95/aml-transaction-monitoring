@@ -28,7 +28,7 @@ from pyspark.sql import DataFrame, SparkSession
 
 from bench.experiments import Variant
 from bench.metrics import newest_event_log, read_stage_metrics
-from pipeline.session import LOCAL_MASTER, resolve_master
+from pipeline.session import LOCAL_MASTER, resolve_master, shuffle_partitions
 
 Work = Callable[[SparkSession], DataFrame]
 
@@ -90,7 +90,7 @@ def _build(app_name: str, event_log_dir: Path, config: dict[str, str]) -> SparkS
         .appName(app_name)
         .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
         .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog")
-        .config("spark.sql.shuffle.partitions", "4")
+        .config("spark.sql.shuffle.partitions", str(shuffle_partitions(master)))
         .config("spark.ui.showConsoleProgress", "false")
         .config("spark.eventLog.enabled", "true")
         .config("spark.eventLog.dir", event_log_dir.as_uri())

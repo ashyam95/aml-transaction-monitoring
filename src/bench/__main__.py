@@ -15,6 +15,7 @@ a second and measures startup overhead:
 from __future__ import annotations
 
 import json
+import os
 import sys
 from dataclasses import asdict
 from pathlib import Path
@@ -62,6 +63,27 @@ def experiments(lake: str, raw: str, one_batch: str) -> list[Experiment]:
                     FORCE_SHUFFLE,
                     "auto-broadcast disabled at plan time and at runtime",
                 ),
+            ],
+        ),
+        Experiment(
+            name="shuffle-partitions",
+            question="session.py pins shuffle partitions at 4. What does that cost at 2.9M rows?",
+            arms=[
+                Arm(
+                    f"{n} partitions",
+                    lambda s: account_join(s, lake, accounts_csv, broadcast=False),
+                    {**FORCE_SHUFFLE, **NO_AQE, "spark.sql.shuffle.partitions": str(n)},
+                    f"the same sort-merge join, split {n} ways",
+                )
+                for n in (4, 16, 64, 200)
+            ]
+            + [
+                Arm(
+                    "4 partitions, AQE on",
+                    lambda s: account_join(s, lake, accounts_csv, broadcast=False),
+                    {**FORCE_SHUFFLE, "spark.sql.shuffle.partitions": "4"},
+                    "does the adaptive engine rescue a bad setting?",
+                )
             ],
         ),
         Experiment(
@@ -206,9 +228,18 @@ def main() -> None:
     if not Path(lake).exists():
         raise SystemExit(f"{lake} does not exist — see the module docstring for how to build it")
 
+    # ONLY=name,name restricts the run. A cluster pass needs the experiments
+    # whose conclusions are plan-level, not all twelve arms on a 2-core worker.
+    only = {name for name in os.environ.get("ONLY", "").split(",") if name}
+
     one_batch = _middle_batch(lake)
+    chosen = [e for e in experiments(lake, raw, one_batch) if not only or e.name in only]
+    unknown = only - {e.name for e in experiments(lake, raw, one_batch)}
+    if unknown:
+        raise SystemExit(f"unknown experiment(s) in ONLY: {sorted(unknown)}")
+
     results = []
-    for experiment in experiments(lake, raw, one_batch):
+    for experiment in chosen:
         print(f"\n## {experiment.name}\n{experiment.question}\n")
         print("| variant | stage wall | shuffle write | shuffle read | spill | worst skew |")
         print("|---|---:|---:|---:|---:|---:|")
