@@ -14,6 +14,13 @@ RUN update-ca-certificates \
     && apt-get install -y --no-install-recommends openjdk-17-jre-headless \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
 ENV JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+# `update-ca-certificates` fixes apt and anything using the system store, but
+# pip ships its own certifi bundle and ignores it — so behind a TLS-inspecting
+# proxy every pip install fails with CERTIFICATE_VERIFY_FAILED while apt works
+# fine. Pointing pip at the system store is what makes the certs/ mechanism
+# above actually cover Python packaging. Harmless without a proxy: it is the
+# same trust store pip would otherwise approximate.
+ENV PIP_CERT=/etc/ssl/certs/ca-certificates.crt
 
 USER airflow
 # Only the pipeline's runtime deps — not the dev set. Installing the full
@@ -28,6 +35,27 @@ COPY requirements-pipeline.txt /tmp/requirements-pipeline.txt
 RUN pip install --no-cache-dir -r /tmp/requirements-pipeline.txt \
       --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-${AIRFLOW_VERSION}/constraints-${PYTHON_VERSION}.txt" \
     && pip check
+
+# dbt gets its own virtualenv, and it is not optional. dbt-core cannot be
+# installed beside Airflow 3.3: Airflow's constraints pin isodate==0.7.2 and
+# pathspec==1.1.1, while dbt-common requires isodate<0.7 and pathspec<1.1.
+# There is no version of dbt that resolves against that set, so installing it
+# into this environment fails the build with ResolutionImpossible.
+#
+# A separate interpreter is the standard answer — it is why Airflow ships
+# ExternalPythonOperator at all. The venv is isolated from the Airflow
+# environment on purpose: the two dependency trees must never meet.
+#
+# Built as root and left read-only to the airflow user, which only needs to
+# execute it. Deliberately NOT resolved against Airflow's constraint file.
+USER root
+ENV AML_DBT_PYTHON=/opt/dbt-venv/bin/python
+COPY requirements-dbt.txt /tmp/requirements-dbt.txt
+RUN python -m venv /opt/dbt-venv \
+    && /opt/dbt-venv/bin/pip install --no-cache-dir -r /tmp/requirements-dbt.txt \
+    && /opt/dbt-venv/bin/pip check \
+    && /opt/dbt-venv/bin/python -c "import dbt.version; print('dbt', dbt.version.__version__)"
+USER airflow
 
 # Bake the Delta jars into pyspark's jar dir: build_spark() detects them and
 # skips the Ivy fetch entirely, so Spark sessions start offline and fast.
