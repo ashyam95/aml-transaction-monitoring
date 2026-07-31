@@ -114,7 +114,13 @@ where dbt makes column lineage tractable over SQL.
 - [ ] Parquet source option (`batch_format` knob + Bronze format branch): CSV-vs-parquet ingest benchmark, plus the enforcement contrast (header gate vs embedded-schema comparison) documented in concepts
 - [ ] Data profiling notebook
 - [ ] Analyst query notebook over the dbt marts
-- [ ] dbt as an Airflow task, after detection (the marts are currently built by `make dbt` only)
+
+**3d. dbt in the DAG** ✅
+- [x] `build_marts` task runs `dbt build` after detection, reconciliation and the account dimension — models *and* their tests, so a contract violation fails the task instead of reaching a dashboard
+- [x] **The two paths had already diverged.** dbt declares `silver.accounts` as a source and the CLI writes it; the DAG never did. On a fresh lake the mart build would fail on a missing table, and on a lake someone had once built by hand it would silently serve whatever that run left behind. `publish_accounts` was the missing task
+- [x] Regression guard: a test parses `sources.yml` and asserts every source is in the DAG's `WRITTEN_TABLES`, so a source without a producer fails in CI rather than in a mart. Verified by reintroducing the bug and watching it fail
+- [x] **dbt cannot be installed beside Airflow 3.3** — its constraints pin `isodate==0.7.2`/`pathspec==1.1.1`, dbt-common needs `isodate<0.7`/`pathspec<1.1`, and the image fails to build with ResolutionImpossible. dbt gets its own virtualenv and the task shells out to it. This is the reason `ExternalPythonOperator` and Cosmos exist, met first-hand rather than read about
+- [x] `./dbt` mounted into the containers; concepts note extended with who runs dbt and why isolation is forced rather than chosen
 
 ## Phase 4 — Streaming (near-real-time)
 

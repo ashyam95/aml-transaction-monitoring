@@ -81,6 +81,64 @@ so Phase 3a added `silver.accounts` — published by Spark with `account_number`
 and `name` hashed via the same registry-driven masking. The marts carry region
 and persona (behavioural, not identifying) and never see an identifier.
 
+## Who runs dbt, and the bug that answered it (Phase 3d)
+
+For a while, nobody did. The marts were built by `make dbt`, typed by hand,
+while Airflow orchestrated everything upstream of them. Two paths to the same
+lake, and only one of them scheduled.
+
+That is not a tidiness complaint — the paths had already diverged. dbt declares
+`silver.accounts` as a source. The CLI (`python -m pipeline`) writes it. **The
+DAG never did.** So an orchestrated lake was missing a table the marts require,
+and nobody found out, because the only thing that read it was a command run by
+hand against a lake built by the *other* path.
+
+Note the two ways that fails, because the second is worse. On a fresh lake the
+mart build errors on a missing table — loud, obvious. On a lake where someone
+had once run the CLI, it succeeds and serves **whatever `silver.accounts` held
+when that person last ran it**. Stale numbers, no error, no signal.
+
+The fix is a `build_marts` task in the DAG, plus the `publish_accounts` task
+that was missing. The guard against it recurring is a test asserting that
+**every source dbt declares is a table the DAG writes** — derived by parsing
+`sources.yml` and comparing against a `WRITTEN_TABLES` constant in the DAG, so
+adding a source without a producer fails in CI rather than in a mart.
+
+**Design choices worth naming:**
+
+- **Full rebuild every run**, like detection. The marts aggregate all history,
+  so an incremental build would need state; an idempotent overwrite makes a
+  retry free. During a 30-day backfill that is 30 rebuilds, which is wasteful
+  and correct — the same trade detection already makes.
+- **`dbt build`, not `dbt run`.** `build` runs the models *and* their tests, so
+  a contract violation or a broken relationship fails the task instead of
+  reaching a dashboard.
+- **A separate interpreter — and not by choice.** The plan was to call
+  `dbtRunner` in-process, with a note that production would isolate it. The
+  image would not build:
+
+  ```
+  Airflow 3.3 constraints:  isodate==0.7.2   pathspec==1.1.1
+  dbt-common requires:      isodate<0.7      pathspec<1.1
+  ```
+
+  `ResolutionImpossible`. No version of dbt-core installs beside Airflow 3.3 —
+  not a newer one, not an older one. So dbt gets its own virtualenv in the
+  image (`/opt/dbt-venv`), and the task shells out to it via `AML_DBT_PYTHON`.
+
+  This is worth dwelling on, because it explains a category of tooling rather
+  than one config line. **Airflow ships `PythonVirtualenvOperator` and
+  `ExternalPythonOperator`, and Astronomer maintains Cosmos, largely because
+  orchestrators and the tools they orchestrate have irreconcilable dependency
+  trees.** Airflow depends on a large, tightly-pinned surface; so does dbt; they
+  overlap and disagree. Every mature answer — separate venv, separate container,
+  `KubernetesPodOperator`, a dbt Cloud API call — is the same answer: *do not
+  put them in one environment.* The naive version doesn't degrade gracefully,
+  it fails at `pip install`, which is at least an honest failure.
+- **Marts do not gate lineage.** dbt writes DuckDB; `ops.lineage` reads Delta
+  commit logs. Chaining them would serialise two independent things and make a
+  dbt failure look like a lineage failure.
+
 ## Two catalogs, and why that is fine
 
 The repo now generates documentation twice, from different sources:

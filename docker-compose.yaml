@@ -50,6 +50,11 @@ x-airflow-common: &airflow-common
     - ./logs:/opt/airflow/logs
     - ./src:/opt/airflow/project/src:ro
     - ./config:/opt/airflow/project/config:ro
+    # Read-only, like src and config: the models are code. dbt's writable
+    # output (target/, logs/) is redirected into the lake by the DAG task,
+    # because the repo is not writable by the container's UID — and a task
+    # that needs to write into its own source tree is a smell anyway.
+    - ./dbt:/opt/airflow/project/dbt:ro
     - ./data:/opt/airflow/project/data
   user: "${AIRFLOW_UID:-50000}:0"
   depends_on: &airflow-common-depends

@@ -1,0 +1,17 @@
+# The analytics layer, kept separate from requirements-pipeline.txt on purpose.
+#
+# Bronze -> Silver -> Gold needs Spark and nothing else; the marts need dbt and
+# DuckDB and nothing else. Splitting them keeps that boundary visible, and lets
+# a deployment that only runs the Spark pipeline skip this file entirely.
+#
+# It is installed into the Airflow image because the DAG's `build_marts` task
+# runs dbt in-process. That is the simple choice at this size and it has a real
+# cost worth naming: an analytics dependency now shares a resolution with the
+# orchestrator's. The Dockerfile resolves both against Airflow's constraints
+# and runs `pip check`, so a conflict fails the build rather than a DAG run —
+# and if this ever becomes genuinely awkward, the answer is to run dbt in its
+# own image (DockerOperator / KubernetesPodOperator) rather than to loosen pins.
+#
+# duckdb is pulled in by dbt-duckdb; the delta extension it loads at runtime is
+# fetched by DuckDB itself on first use.
+dbt-duckdb==1.10.1
