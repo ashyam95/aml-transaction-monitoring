@@ -205,6 +205,41 @@ def type_join(spark, lake: str, *, salt_buckets: int = 0) -> DataFrame:
     return txns.join(labels, "txn_type")
 
 
+def batch_read(
+    spark, batches_dir: str, contract_names: list[str], columns: list[str] | None = None
+) -> DataFrame:
+    """Read every batch file in a directory the way Bronze does.
+
+    The Delta write that follows ingest is identical whatever the source
+    format, so the only thing worth timing is getting the rows off disk. CSV
+    has to parse every byte of every field as text; parquet reads a columnar,
+    dictionary-encoded, compressed file whose schema it already knows.
+
+    Both sides carry the same string columns, so this measures the container
+    and nothing else.
+    """
+    from pathlib import Path
+
+    from pyspark.sql.types import StringType, StructField, StructType
+
+    from pipeline.bronze import find_batches
+
+    batches = find_batches(batches_dir)
+    if not batches:
+        raise SystemExit(f"no batch files in {batches_dir}")
+    paths = [str(p) for p in batches]
+
+    wanted = columns or contract_names
+    if Path(paths[0]).suffix == ".parquet":
+        # Only the requested column chunks are read off disk — the whole point
+        # of a columnar format, and invisible when you ask for everything.
+        return spark.read.parquet(*paths).select(*[F.col(name).cast("string").alias(name) for name in wanted])
+    # CSV has no such option: every line must be parsed in full to find the
+    # commas, even for one column. Projection happens after that work.
+    schema = StructType([StructField(name, StringType(), True) for name in contract_names])
+    return spark.read.option("header", True).schema(schema).csv(paths).select(*wanted)
+
+
 def partition_scan(spark, lake: str, batch_id: str | None) -> DataFrame:
     """Silver is partitioned by `batch_id`; pruning is the whole reason why.
 

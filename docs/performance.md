@@ -17,7 +17,7 @@ This page is what happened when we measured.
 |---|---|
 | Dataset | `config/datagen.stress.yaml` — 2,879,772 rows, 10,000 accounts, 90 days |
 | Silver rows | 2,856,991 |
-| Runner | `local[2]` on a 4-core container; §6 repeats two experiments on the standalone cluster |
+| Runner | `local[2]` on a 4-core container; §7 repeats two experiments on the standalone cluster |
 | Measured action | a `noop` write, which computes every row and column without timing a disk sink |
 
 **Read the byte counts, not the clock.** Bytes shuffled, bytes spilled, and the
@@ -176,7 +176,42 @@ on → hand-salt only what is left.
 
 ---
 
-## 4. Partition pruning
+## 4. CSV vs parquet batch files
+
+The generator can emit either (`output.batch_format`). Same 2,879,772 rows,
+same string values — verified cell by cell across sampled batches, 0 differing
+cells out of 1.8M compared — so this measures the container and nothing else.
+
+| | on disk | read all 14 columns | read 2 of 14 |
+|---|---:|---:|---:|
+| CSV | 389 MB | 4.4s | 2.9s |
+| parquet | **202 MB** | 4.2s | **1.1s** |
+
+**Reading everything, parquet is a wash.** That surprises people, and it
+shouldn't: parquet's speed comes from *skipping* — reading only the column
+chunks you asked for, and only the row groups a predicate can't rule out.
+Ask for all 14 columns of an all-string dataset and neither applies, leaving
+decompression against CSV's text parsing. Roughly a tie.
+
+**Ask for two columns and it is 2.6x faster than CSV** — and 4x faster than
+reading all of itself. CSV barely improves (4.4s → 2.9s), because there is no
+way to *not* read a CSV field: every line must be parsed in full to find the
+commas, and projection happens after that work.
+
+**What that means for this pipeline, specifically:** Bronze reads every column
+by design — it stores the whole row as evidence. So parquet buys us **48% of
+the disk and nothing on ingest speed**. The read win would land downstream,
+where Silver, the rules, and the marts all read subsets — except they read
+Delta by then, which is parquet underneath and already gets it.
+
+Which is the honest summary: for a Bronze ingest, choose parquet for storage
+and for the schema-in-the-footer safety (see
+[concepts/schema-enforcement.md](concepts/schema-enforcement.md)), not because
+it will make the load faster.
+
+---
+
+## 5. Partition pruning
 
 Silver is written `partitionBy("batch_id")`, one directory per day.
 
@@ -192,7 +227,7 @@ per value to be worth a file.
 
 ---
 
-## 5. Native expression vs Python UDF
+## 6. Native expression vs Python UDF
 
 Both arms compute the identical salted SHA-256 that `silver._mask` produces —
 proven by a test, because timing two arms that compute different things measures
@@ -209,7 +244,7 @@ native expression → pandas UDF (Arrow batches) → plain Python UDF.
 
 ---
 
-## 6. On the standalone cluster
+## 7. On the standalone cluster
 
 Re-run against the Compose cluster (one worker, 2 cores, 2 GiB) via
 `SPARK_MASTER=spark://spark-master:7077`, with the driver inside a container so
@@ -276,6 +311,16 @@ make datagen CONFIG=config/datagen.stress.yaml
 PYTHONPATH=src python -m pipeline data/raw_stress data/lake_stress
 make bench                                    # ~15 min: one Spark application per variant
 ONLY=broadcast-vs-shuffle,shuffle-partitions make bench    # just those two
+```
+
+The CSV-vs-parquet arms need a parquet twin of the same data — same seed, so
+the rows are identical:
+
+```bash
+sed -e 's|dir: data/raw_stress|dir: data/raw_stress_parquet|' \
+    -e 's|batch_format: csv|batch_format: parquet|' \
+    config/datagen.stress.yaml > /tmp/stress_parquet.yaml
+make datagen CONFIG=/tmp/stress_parquet.yaml
 ```
 
 `LAKE=` and `RAW=` override the inputs.

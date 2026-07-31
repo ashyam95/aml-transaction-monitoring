@@ -31,6 +31,7 @@ class DatagenConfig:
     corruption_rates: dict[str, float]
     protect_scenarios: bool
     output_dir: str
+    batch_format: str = "csv"
     accounts_per_customer: dict[int, float] = field(default_factory=lambda: {1: 1.0})
 
 
@@ -86,5 +87,6 @@ def config_from_dict(raw: dict) -> DatagenConfig:
         corruption_rates=rates,
         protect_scenarios=bool(corruption.get("protect_scenarios", True)),
         output_dir=str((raw.get("output") or {}).get("dir", "data/raw")),
+        batch_format=str((raw.get("output") or {}).get("batch_format", "csv")),
         accounts_per_customer=apc,
     )

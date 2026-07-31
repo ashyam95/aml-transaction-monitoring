@@ -11,7 +11,7 @@ def main() -> None:
     config_path = sys.argv[1] if len(sys.argv) > 1 else "config/datagen.yaml"
     config = load_config(config_path)
     result = Simulator(config).run()
-    write_outputs(result, config.output_dir)
+    write_outputs(result, config.output_dir, batch_format=config.batch_format)
     print(
         f"Generated {len(result.transactions)} transactions for {len(result.customers)} customers "
         f"/ {len(result.accounts)} accounts, "

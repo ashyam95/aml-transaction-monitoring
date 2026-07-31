@@ -44,25 +44,51 @@ def _validate_header(actual: list[str], contract_names: list[str]) -> None:
     raise SchemaViolation("; ".join(problems))
 
 
+def _declared_columns(spark: SparkSession, source: Path) -> list[str]:
+    """The columns the file says it has — read from wherever it keeps them.
+
+    This is the substantive difference between the two formats. A CSV keeps its
+    schema in a line of text, so we read that line; parquet keeps it in the
+    file footer, so Spark reads it without touching a row. Same contract, same
+    gate, different place to look.
+    """
+    if not source.exists():
+        return []
+    if source.suffix == ".parquet":
+        return spark.read.parquet(str(source)).columns
+    return source.read_text().splitlines()[0].split(",")
+
+
+def _read_raw(spark: SparkSession, source: Path, contract_names: list[str]):
+    """Every business column as a string, whatever the container.
+
+    Bronze never casts — a value that fails typing is evidence — so parquet
+    batches carry string columns too and the reader asks for nothing else.
+    `cast(string)` is a no-op on a batch written that way and a deliberate
+    flattening on one that was not.
+    """
+    if source.suffix == ".parquet":
+        df = spark.read.parquet(str(source))
+        return df.select(*[F.col(name).cast(StringType()).alias(name) for name in contract_names])
+    raw_schema = StructType([StructField(name, StringType(), True) for name in contract_names])
+    return spark.read.option("header", True).schema(raw_schema).csv(str(source))
+
+
 def ingest_batch(
     spark: SparkSession,
-    csv_path: str,
+    batch_path: str,
     bronze_path: str,
     contract_path: str,
     run_log=None,
 ) -> dict:
-    source = Path(csv_path)
+    source = Path(batch_path)
     batch_id = source.stem.removeprefix("batch_")
     contract_names = [c["name"] for c in load_contract(contract_path)]
 
-    header = source.read_text().splitlines()[0].split(",") if source.exists() else []
-    _validate_header(header, contract_names)
+    _validate_header(_declared_columns(spark, source), contract_names)
 
-    raw_schema = StructType([StructField(name, StringType(), True) for name in contract_names])
     df = (
-        spark.read.option("header", True)
-        .schema(raw_schema)
-        .csv(str(source))
+        _read_raw(spark, source, contract_names)
         .withColumn("batch_id", F.lit(batch_id))
         .withColumn("source_file", F.lit(source.name))
         .withColumn("ingested_at", F.current_timestamp())
@@ -82,10 +108,40 @@ def ingest_batch(
     return stats
 
 
+BATCH_FORMATS = ("csv", "parquet")
+
+
+def find_batches(batches_dir: str | Path) -> list[Path]:
+    """Every batch file in the directory, in batch order, whatever its format.
+
+    Deliberately discovered rather than configured. A `batch_format` setting on
+    the reading side is a second place for the truth to live, and the failure
+    when it disagrees with what the producer actually wrote is "the pipeline
+    found no work" — which looks exactly like a quiet day.
+
+    One batch arriving in two formats is refused instead of ingested twice:
+    Bronze replaces by `batch_id`, so the second write would silently win and
+    reconciliation would tie out against the wrong file.
+    """
+    directory = Path(batches_dir)
+    found: dict[str, Path] = {}
+    for path in sorted(directory.glob("batch_*")):
+        if path.suffix.lstrip(".") not in BATCH_FORMATS:
+            continue
+        batch_id = path.stem.removeprefix("batch_")
+        if batch_id in found:
+            raise ValueError(
+                f"batch {batch_id} arrived in two formats: {found[batch_id].name} and {path.name}. "
+                "Ingesting both would double-count the day; keep one."
+            )
+        found[batch_id] = path
+    return [found[key] for key in sorted(found)]
+
+
 def ingest_all(
     spark: SparkSession, batches_dir: str, bronze_path: str, contract_path: str, run_log=None
 ) -> list[dict]:
     return [
         ingest_batch(spark, str(batch), bronze_path, contract_path, run_log=run_log)
-        for batch in sorted(Path(batches_dir).glob("batch_*.csv"))
+        for batch in find_batches(batches_dir)
     ]
