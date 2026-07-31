@@ -1,4 +1,4 @@
-.PHONY: setup test lint docs datagen pipeline timetravel dbt dbt-docs airflow-up airflow-down airflow-test-day
+.PHONY: setup test lint docs datagen pipeline stream bench timetravel dbt dbt-docs airflow-up airflow-down airflow-test-day
 
 # Use the project venv when it exists (see requirements.txt for why a venv
 # is required locally); CI installs into the runner's Python directly.
@@ -33,6 +33,13 @@ datagen:
 pipeline:
 	PYTHONPATH=src AML_MASKING_SALT=$${AML_MASKING_SALT:-$$($(PYTHON) -c "import secrets; print(secrets.token_hex(32))")} \
 		$(PYTHON) -m pipeline data/raw data/lake
+
+# Watch a Structured Streaming ingest: batch files are replayed into a landing
+# directory while a streaming query consumes them. DAYS/DELAY control the feed.
+# Needs `make datagen` first. Writes to data/lake_stream, wiped on each run.
+stream:
+	PYTHONPATH=src $(PYTHON) -m pipeline.stream_demo data/raw data/lake_stream \
+		--days $${DAYS:-5} --delay $${DELAY:-0.5}
 
 # Performance experiments over the stress lake, measured from Spark's own
 # event log rather than the UI. Needs the stress dataset built first:
