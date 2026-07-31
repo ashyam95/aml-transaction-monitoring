@@ -6,9 +6,30 @@ declared contract: `config/schemas/bronze_transactions.json`.
 
 ## Layer 1 — the contract gate (application-level)
 
-Before Spark reads anything, `_validate_header` compares the CSV's header
-line against the contract: exact names, **exact order**. Any mismatch raises
+Before Spark reads anything, `_validate_header` compares the file's declared
+columns against the contract: exact names, **exact order**. Any mismatch raises
 `SchemaViolation` and nothing is written — no partial ingest.
+
+**Where "declared" lives is the whole difference between the two formats we
+support.** A CSV keeps its schema in a line of text, so the gate reads that
+line. Parquet keeps it in the file footer, so the gate reads that instead
+(`_declared_columns` in `pipeline/bronze.py`). Same contract, same comparison,
+same failure — but the formats are not equally safe upstream of it:
+
+| | CSV | Parquet |
+|---|---|---|
+| Schema lives in | the first line, as text | the file footer, as structure |
+| Column names | a convention both sides must honour | carried with the data |
+| Column *order* changed | reads as valid data in the wrong fields | caught, because names travel with values |
+| Column types | none — everything is text | declared and enforced by the writer |
+| A truncated file | may still parse | fails: the footer is at the end |
+
+The order row is the one worth internalising. A CSV that swaps `orig_account`
+and `dest_account` is still a perfectly valid CSV — every row parses, every
+field is populated, and every payment now points the wrong way. Nothing but an
+explicit order check stands between that and a laundering alert on the wrong
+account. That check is why Layer 1 compares order at all, and why it applies to
+both formats even though parquet makes the mistake much harder to make.
 
 This is the same pattern as dbt's `contract: enforced` — which this project
 now also uses, at the other end of the stack (`dbt/models/marts/marts.yml`).
@@ -50,6 +71,37 @@ refuse a write that disagrees with the table's logged schema.
 One line to remember: **structure enforced at the door (fail loud, write
 nothing) · types enforced in Silver (fail soft, quarantine) · Delta's log
 guarding storage throughout.**
+
+### Why the parquet batches carry *strings*
+
+This is the part that surprises people, and it follows directly from the rule
+above. Parquet can hold real types — so why write `amount` as text?
+
+Because a typed column **cannot hold the values this project exists to catch.**
+The generator deliberately produces malformed data, and `cast:amount` /
+`cast:event_ts` are quarantine reasons precisely because a real feed sends
+`"N/A"` in a numeric field. Write that batch as typed parquet and the producer
+fails instead — the bad row never reaches you, and two quality gates become
+unreachable code.
+
+That is not a hypothetical improvement, it is a **relocation of the failure**.
+Typed sources move the error upstream to the producer, which is genuinely
+better *when you control the producer*. When you do not — a partner bank, a
+regulator's file drop, a decades-old core banking export — the malformed value
+still exists; you just find out later, or never. So:
+
+| | Untyped source (CSV, string parquet) | Typed source (typed parquet, Avro) |
+|---|---|---|
+| Bad value arrives | yes, and is quarantined with evidence | no — the producer's write failed |
+| You learn about it | in your quality report | if the producer tells you |
+| The risk shifts to | your gates catching everything | **schema drift** between producer and consumer |
+
+Neither is "correct". Keeping the columns as strings preserves the whole
+failure surface this pipeline is built to demonstrate, and makes CSV and
+parquet genuinely comparable — same values, different container. A production
+system with a typed contract would trade this quarantine machinery for schema
+registry and compatibility checks, which is a different chapter of the same
+book.
 
 ## How this looks in the wild
 

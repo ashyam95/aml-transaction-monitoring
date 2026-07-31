@@ -57,3 +57,16 @@ def test_every_shipped_config_profile_loads():
         config = load_config(profile)
         assert config.n_accounts > 0 and config.n_days > 0, f"{profile} has an empty world"
         assert config.scenarios, f"{profile} injects no scenarios — nothing to detect"
+
+
+def test_batch_format_defaults_to_csv(small_config):
+    assert small_config.batch_format == "csv"
+
+
+def test_batch_format_is_read_from_the_output_block():
+    from datagen.config import config_from_dict
+    from datagen.profiles import dev_profile
+
+    raw = dev_profile()
+    raw["output"] = {"dir": "data/raw", "batch_format": "parquet"}
+    assert config_from_dict(raw).batch_format == "parquet"

@@ -14,6 +14,10 @@
 numpy==2.4.6
 pandas==3.0.5
 Faker==40.35.0
+# Only so the generator can *write* parquet batches — pandas needs an engine.
+# Deliberately absent from requirements-pipeline.txt: Spark reads parquet
+# natively through the JVM, so the runtime image gains nothing from it.
+pyarrow==25.0.0
 
 # Analytics layer: dbt models the marts, DuckDB executes them over the Delta
 # tables in place. Kept out of requirements-pipeline.txt — the Airflow image

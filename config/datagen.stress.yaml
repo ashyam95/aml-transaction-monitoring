@@ -4,8 +4,8 @@
 #   make datagen CONFIG=config/datagen.stress.yaml
 #
 # Measured output: 2,879,772 transactions from 10,000 accounts over 90 days —
-# 57x the default world, 320 injected scenarios, 22,845 corrupted rows, 404 MB
-# across 90 batch files. That scale is the point: on 50k rows a broadcast join
+# 57x the default world, 320 injected scenarios, 22,845 corrupted rows, 389 MB
+# across 90 batch files (202 MB as parquet — see batch_format). That scale is the point: on 50k rows a broadcast join
 # and a shuffle join both finish in under a second, so any "optimisation"
 # measured there is noise. Here the small_merchant persona produces a genuinely
 # skewed key distribution and the layering self-join has to cope with it.
@@ -159,7 +159,21 @@ corruption:
 
 output:
   # Everything is written under this directory:
-  #   batches/batch_YYYY-MM-DD.csv  - what the pipeline ingests
+  #   batches/batch_YYYY-MM-DD.*    - what the pipeline ingests (see batch_format)
   #   accounts.csv, customers.csv   - dimension tables
   #   ground_truth/                 - the sealed answer key (pipeline never reads)
   dir: data/raw_stress
+
+  # Container for the daily batch files: csv or parquet. This simulates what
+  # the *source system* sends, not a pipeline setting — Bronze discovers the
+  # format from the files it finds, so there is no second knob to disagree
+  # with this one.
+  #
+  # Both carry the same values as strings. Parquet deliberately does not use
+  # real types here: the corruption pass produces values that do not fit their
+  # declared type, and a typed column cannot hold them, so typing the file
+  # would quietly delete a whole class of bad data this project exists to
+  # catch. What parquet does change is *schema enforcement* — the column names
+  # live in the file footer rather than in a line of text, so a reordered
+  # column is caught instead of silently loading into the wrong field.
+  batch_format: csv

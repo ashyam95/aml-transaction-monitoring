@@ -24,6 +24,7 @@ from bench.experiments import (
     Arm,
     Experiment,
     account_join,
+    batch_read,
     layering_join,
     masking,
     partition_scan,
@@ -41,11 +42,16 @@ FORCE_SHUFFLE = {
 }
 NO_AQE = {"spark.sql.adaptive.enabled": "false"}
 WIDE = {"spark.sql.shuffle.partitions": "16"}
+# A realistic narrow read: "which accounts moved how much".
+PROJECTION = ["orig_account", "amount"]
 
 
 def experiments(lake: str, raw: str, one_batch: str) -> list[Experiment]:
+    from pipeline.bronze import load_contract
+
     accounts_csv = f"{raw}/accounts.csv"
     salt = "benchmark-salt"
+    contract_names = [c["name"] for c in load_contract("config/schemas/bronze_transactions.json")]
 
     return [
         Experiment(
@@ -149,6 +155,32 @@ def experiments(lake: str, raw: str, one_batch: str) -> list[Experiment]:
                     lambda s: layering_join(s, lake, salt_buckets=16),
                     {**NO_AQE, **WIDE},
                     "the same defence applied where there is nothing to defend",
+                ),
+            ],
+        ),
+        Experiment(
+            name="csv-vs-parquet-read",
+            question="What does the batch file's container cost at ingest?",
+            arms=[
+                Arm(
+                    "csv batches",
+                    lambda s: batch_read(s, f"{raw}/batches", contract_names),
+                    notes="every field parsed from text",
+                ),
+                Arm(
+                    "parquet batches",
+                    lambda s: batch_read(s, f"{raw}_parquet/batches", contract_names),
+                    notes="columnar, compressed, schema already known",
+                ),
+                Arm(
+                    "csv, 2 of 14 columns",
+                    lambda s: batch_read(s, f"{raw}/batches", contract_names, PROJECTION),
+                    notes="still parses every line in full to find the commas",
+                ),
+                Arm(
+                    "parquet, 2 of 14 columns",
+                    lambda s: batch_read(s, f"{raw}_parquet/batches", contract_names, PROJECTION),
+                    notes="reads only those column chunks off disk",
                 ),
             ],
         ),
