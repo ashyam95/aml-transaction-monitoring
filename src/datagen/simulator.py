@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import timedelta
 
+import numpy as np
 import pandas as pd
 
 from datagen.config import DatagenConfig
@@ -53,6 +54,50 @@ def verify_labels(txns: list[Transaction], labels: list[GroundTruthLabel]) -> No
                 "most likely an overdraft — so the answer key would claim an event that "
                 "never occurred."
             )
+
+
+def delivery_dates(txns: list[Transaction], config: DatagenConfig, rng) -> dict[str, object]:
+    """When the bank *saw* each transaction, which is not when it happened.
+
+    Until this existed the two were identical — every row landed in the batch
+    for its own event date, so the lag was zero for every row in the dataset.
+    That is not what a feed looks like, and it makes event-time handling
+    impossible to evaluate: a watermark that never waits proves nothing.
+
+    Only the delivery date moves. `event_ts` is the fact and is never touched,
+    so nothing downstream that reasons about *when something happened* can
+    tell the difference — which is the property that makes a streaming
+    reader's disagreement with the batch one meaningful rather than noise.
+
+    Delays are heavy-tailed (each extra day half as likely as the one before),
+    because real lateness is: a retry, a slow partner file, an app that was
+    offline over a weekend. A uniform draw would put p99 at the maximum and
+    turn choosing a watermark into a non-question.
+
+    A row delayed past the end of the simulation is clamped to the last day
+    rather than dropped. Dropping would silently delete rows the ground-truth
+    labels reference, which is the failure `verify_labels` exists to catch.
+    """
+    on_time = {t.txn_id: t.event_ts.date() for t in txns}
+    if config.late_arrival_rate <= 0 or not txns:
+        return on_time
+
+    max_delay = max(1, config.late_arrival_max_delay_days)
+    last_day = config.start_date + timedelta(days=config.n_days - 1)
+    # Halving weights: 1 day late is the common case, the tail thins fast.
+    weights = np.array([0.5**index for index in range(max_delay)])
+    weights /= weights.sum()
+
+    ids = list(on_time)
+    delayed = rng.random(len(ids)) < config.late_arrival_rate
+    drawn = rng.choice(np.arange(1, max_delay + 1), size=len(ids), p=weights)
+
+    for txn_id, is_late, days in zip(ids, delayed, drawn, strict=True):
+        if not is_late:
+            continue
+        # min(), not a drop: a straggler still has to appear somewhere.
+        on_time[txn_id] = min(on_time[txn_id] + timedelta(days=int(days)), last_day)
+    return on_time
 
 
 class Ledger:
@@ -132,7 +177,7 @@ class Simulator:
         verify_labels(txns, labels)
         # Captured before corruption: duplicates share the txn_id, and a
         # mutated event_ts must not move a row to a different batch file.
-        processing_dates = {t.txn_id: t.event_ts.date() for t in txns}
+        processing_dates = delivery_dates(txns, config, rngf.stream("late_arrival"))
 
         protected = {tid for label in labels for tid in label.txn_ids} if config.protect_scenarios else set()
         corruptions: list[CorruptionRecord] = []

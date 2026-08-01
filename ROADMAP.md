@@ -139,6 +139,13 @@ where dbt makes column lineage tractable over SQL.
 - [x] `make stream` runs it: files land while a query consumes them, so the stream is watched noticing files that appear *after* it started
 - [x] Concepts note: triggers, checkpoints, why exactly-once is a property of the sink, and the `foreachBatch` scope trap
 - [ ] **Silver deliberately not streamed yet.** Its dedup is a window over `txn_id`; inside `foreachBatch` that silently narrows to "within this micro-batch", so a duplicate split across two micro-batches evades the `duplicate_txn` quarantine entirely. Fixing it properly (watermark, or Delta MERGE) needs the event-time discussion that comes with 4b
+**4b-prep. Late arrival** ✅
+- [x] `late_arrival: {rate, max_delay_days}` moves **only** the delivery date — which daily batch a row lands in. `event_ts` is never touched, so no rule can tell the difference; a test asserts the transaction facts stay byte-identical with it on
+- [x] **The gap it closes:** the lag between event time and arrival was exactly 0 for all 50,156 rows, measured. Watermarks were untestable — one that never has to wait proves nothing
+- [x] Heavy-tailed delays (each day half as likely as the last), because a uniform draw puts p99 at the maximum and makes choosing a watermark a non-question. Measured at rate 0.15 / max 4: p50=0d, p95=2d, **p99=3d**, and a 3-day watermark would drop 0.89% of rows — a decision with a number rather than a guess
+- [x] Default `rate: 0.0`, so the existing dataset and every checked-in fingerprint are unchanged and this is opt-in
+- [x] Rows delayed past the end of the run are **clamped, not dropped** — dropping would delete rows the ground-truth labels reference, the failure `verify_labels` exists to catch
+- [x] Deliberately distinct from the `future_timestamp` corruption, which pushes the event *ahead* of its batch; late arrival leaves the event alone and delivers it *behind*. The first test helper conflated them and had to be corrected
 - [ ] Streaming velocity rule (windows + watermarks) evaluated against ground truth; heavy typologies stay nightly-batch — the realistic hybrid
 - [ ] Concepts notes: event-time vs processing-time, watermarks & late data, exactly-once semantics
 - [ ] Stretch: swap file source for Redpanda (Kafka-compatible broker); streaming layering rule as a stream-stream join

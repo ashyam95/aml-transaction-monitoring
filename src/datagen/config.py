@@ -32,6 +32,11 @@ class DatagenConfig:
     protect_scenarios: bool
     output_dir: str
     batch_format: str = "csv"
+    # Share of rows delivered after the day they happened, and how far
+    # behind at most. 0.0 keeps arrival == event, which is what every
+    # existing fingerprint was recorded against.
+    late_arrival_rate: float = 0.0
+    late_arrival_max_delay_days: int = 3
     accounts_per_customer: dict[int, float] = field(default_factory=lambda: {1: 1.0})
 
 
@@ -88,5 +93,7 @@ def config_from_dict(raw: dict) -> DatagenConfig:
         protect_scenarios=bool(corruption.get("protect_scenarios", True)),
         output_dir=str((raw.get("output") or {}).get("dir", "data/raw")),
         batch_format=str((raw.get("output") or {}).get("batch_format", "csv")),
+        late_arrival_rate=float((raw.get("late_arrival") or {}).get("rate", 0.0)),
+        late_arrival_max_delay_days=int((raw.get("late_arrival") or {}).get("max_delay_days", 3)),
         accounts_per_customer=apc,
     )
