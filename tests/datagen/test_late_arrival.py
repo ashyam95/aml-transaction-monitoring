@@ -43,8 +43,8 @@ def lags(result) -> Counter:
     """
     corrupted = {c.txn_id for c in result.corruptions if c.corruption_type == "future_timestamp"}
     return Counter(
-        (result.processing_dates[row.txn_id] - row.event_ts.date()).days
-        for row in result.transactions.itertuples()
+        (delivery - row.event_ts.date()).days
+        for delivery, row in zip(result.processing_dates, result.transactions.itertuples(), strict=True)
         if row.txn_id not in corrupted
     )
 
@@ -113,9 +113,8 @@ class TestWhatMustNotChange:
         on_time = run()
         late = run(rate=0.5, max_delay_days=3)
         assert set(on_time.transactions["txn_id"]) == set(late.transactions["txn_id"])
-        # Keyed by txn_id, and the duplicate_txn corruption replays a row under
-        # the same id, so the frame is legitimately longer than this mapping.
-        assert set(late.processing_dates) == set(late.transactions["txn_id"])
+        # One delivery date per row, replays included — nothing is left undated.
+        assert len(late.processing_dates) == len(late.transactions)
 
     def test_nothing_is_delivered_after_the_simulation_ends(self):
         """A row delayed past the window has nowhere to go.
@@ -130,7 +129,7 @@ class TestWhatMustNotChange:
         result = Simulator(parsed).run()
 
         last_day = parsed.start_date.fromordinal(parsed.start_date.toordinal() + parsed.n_days - 1)
-        assert max(result.processing_dates.values()) <= last_day
+        assert max(result.processing_dates) <= last_day
 
     def test_labels_still_reference_present_transactions(self):
         """The invariant `verify_labels` enforces, restated at this level."""
@@ -179,7 +178,9 @@ class TestDetectionCannotTellTheDifference:
     def test_only_the_delivery_dates_differ(self):
         on_time, late = run(), run(rate=0.4, max_delay_days=3)
         moved = [
-            txn_id for txn_id, day in late.processing_dates.items() if day != on_time.processing_dates[txn_id]
+            early
+            for early, later in zip(on_time.processing_dates, late.processing_dates, strict=True)
+            if early != later
         ]
         assert moved, "nothing moved, so this proves nothing"
         assert len(moved) < len(late.processing_dates), "everything moved, which is not lateness"
