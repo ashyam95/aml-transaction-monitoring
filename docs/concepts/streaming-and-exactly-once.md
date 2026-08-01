@@ -129,6 +129,59 @@ than the batch one would be worse than not shipping it.
 
 ---
 
+## Where lateness comes from, and how to pick a watermark
+
+For a long time this project could not demonstrate any of the event-time
+machinery, for an embarrassing reason: **the lag between when a transaction
+happened and when it arrived was exactly zero, for every row.** The generator
+put each row in the batch for its own event date. A watermark that never has to
+wait is a watermark you cannot evaluate.
+
+`late_arrival` fixes that. It moves **only** the delivery date — which daily
+file a row appears in — and never touches `event_ts`. That separation is the
+whole point, and it is enforced by a test: enabling late arrival must leave the
+transaction facts byte-identical, because every rule reads event time over full
+history. A batch pipeline genuinely cannot tell the difference. A stream can,
+because a stream cannot look ahead.
+
+Do not confuse it with the `future_timestamp` corruption, which pushes the
+event *ahead* of its batch and is a data defect. Late arrival leaves the event
+alone and delivers it *behind*, and is perfectly valid data arriving slowly.
+Opposite directions, opposite meanings.
+
+### Choosing the watermark from data, not from taste
+
+The window comes from the business — R1's 24 hours is the typology, not a
+tuning knob. The **watermark is yours**, and you pick it by measuring. At
+`rate: 0.15, max_delay_days: 4` on the default profile:
+
+```
+  0 day(s)  43,117  85.38% ███████████████████████████████████████████████████
+  1 day(s)   4,060   8.04% ████
+  2 day(s)   1,947   3.86% ██
+  3 day(s)     925   1.83% █
+  4 day(s)     451   0.89%
+
+  p50 = 0d   p95 = 2d   p99 = 3d   max = 4d
+```
+
+Each extra day is about half as likely as the one before — heavy-tailed, like
+real lateness (a retry, a slow partner file, a phone offline all weekend). A
+*uniform* delay would put p99 at the maximum and make this a non-question,
+which is why the distribution shape matters more than it looks.
+
+Reading the table as a DE would: **a 3-day watermark (p99) drops 0.89% of
+rows.** That is now a decision with a number attached rather than a guess — and
+the follow-up question is what happens to those rows, not whether to accept
+them. Here the answer is the hybrid: the nightly batch job has no watermark, so
+it sees everything the stream let go.
+
+**Late data is not quarantine.** Quarantine holds rows that are *wrong* — bad
+types, broken balances, missing required fields. A late row is perfectly
+correct data that missed a deadline. Giving it a `failure_reason` alongside
+`nonpositive_amount` would conflate a producer problem with an infrastructure
+one, and would wrongly keep valid rows out of Silver.
+
 ## In this repo
 
 | Concept | Where |
@@ -138,6 +191,7 @@ than the batch one would be worse than not shipping it.
 | Streaming Bronze, checkpointed | `src/pipeline/streaming.py` |
 | Idempotent micro-batch write | `streaming.write_micro_batch` |
 | Watch it run | `make stream` |
+| Late arrival, and the lag it creates | `datagen.simulator.delivery_dates` |
 | Equivalence with the batch path | `tests/pipeline/test_streaming_bronze.py` |
 
 One last thing the replay module encodes, because it bites everyone once:

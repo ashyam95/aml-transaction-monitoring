@@ -157,3 +157,32 @@ output:
   # live in the file footer rather than in a line of text, so a reordered
   # column is caught instead of silently loading into the wrong field.
   batch_format: csv
+
+# -----------------------------------------------------------------------------
+# Late arrival: some rows reach the bank after the day they happened.
+#
+# This moves ONLY the delivery date — which daily batch file a row appears in.
+# `event_ts` is what happened and never changes, so no detection rule can tell
+# the difference: they all read event time over full history. What it does
+# change is what a *streaming* reader sees, because a stream cannot look ahead.
+#
+# Without this the lag between event time and arrival is exactly zero for every
+# row, which makes watermarks impossible to evaluate — a watermark that never
+# has to wait proves nothing.
+#
+# Not to be confused with the `future_timestamp` corruption below. That pushes
+# the event *ahead* of its batch and is a data defect. This leaves the event
+# alone and delivers it *behind*, and is perfectly valid data arriving slowly.
+# -----------------------------------------------------------------------------
+late_arrival:
+  # Share of rows delivered late. 0.0 = every row arrives the day it happened,
+  # which is the historical behaviour every checked-in fingerprint assumes.
+  rate: 0.0
+  # Longest delay, in days. Delays are heavy-tailed — one day late is the
+  # common case and each further day is half as likely — because real lateness
+  # is (a retry, a slow partner file, a phone that was offline all weekend).
+  # A uniform draw would put p99 at this value and make choosing a watermark a
+  # non-question. Rows delayed past the end of the run are clamped to the last
+  # day rather than dropped: dropping would delete rows the ground-truth labels
+  # reference, which is exactly what verify_labels() exists to catch.
+  max_delay_days: 3
