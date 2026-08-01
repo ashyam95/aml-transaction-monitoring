@@ -225,6 +225,51 @@ directories are never opened. Partitioning is directory layout, not an index,
 and the skill is choosing a column people actually filter on with enough rows
 per value to be worth a file.
 
+### 5a. What that pruning is worth: the dedup lookback
+
+Silver's duplicate check compares a row against `txn_id`s from the previous
+`DEDUP_LOOKBACK_DAYS` days. That is a join per batch against history, which
+sounds expensive — the kind of thing you would expect to have to argue for.
+
+Measured over all 90 stress batches, with replays delivered a day after the
+rows they copy (`duplicate_replay_delay_days: 1`):
+
+| | Silver rows | caught as `duplicate_txn` | Silver total |
+|---|---:|---:|---:|
+| lookback off | 2,859,835 | 23 | 565.1s |
+| lookback 7d | **2,856,991** | **2,884** | 599.0s |
+
+Two readings, and the first matters more than the timing.
+
+**2,856,991 is the row count this project has been quoting for the stress
+dataset all along** — from the world where every replay shared a file with its
+original. Delivering those replays a day apart and switching the lookback on
+reproduces it *exactly*, at 2.88M rows. Which extract a row travelled in now
+changes Silver's contents by zero. With the lookback off, 2,844 transactions
+are in Silver twice, and every balance and velocity rule counts them twice.
+
+The gap between 2,844 extra rows and 2,861 extra catches is not an error: some
+replays carry other corruption too, so they were already quarantined for a
+different reason and now simply gain `duplicate_txn` alongside it.
+
+The row counts are exact and reproducible. The wall times are one pair, and
+**+34s on 565s is close enough to this harness's noise floor that the honest
+claim is "single-digit percent", not "6.0%"** — cold JVMs, no warm-up, as the
+caveat at the top of this document says.
+
+Single-digit is the finding that matters anyway, because the obvious worry
+about a join against history is that it is *not* single-digit. It stays cheap
+for the reason section 5 just measured: both bounds compare `batch_id` as a
+string, `YYYY-MM-DD` sorts chronologically, so the lookback reads **7
+partitions, not 90**. Written as an unbounded `WHERE batch_id < current` it
+would still be correct and would scan the whole table every batch, growing more
+expensive every day the feed runs while the thing it looks for stays the same
+size.
+
+This is the general shape rather than a one-off: bounding the past you consult
+is the same instinct as a watermark. The difference is only that a watermark
+bounds *state* and this bounds a *scan*.
+
 ---
 
 ## 6. Native expression vs Python UDF
@@ -304,6 +349,13 @@ benchmark still pays for itself, because the four confirmations are now evidence
 rather than assumption, and because the next person to raise `n_accounts`, add a
 join, or upgrade Spark can run `make bench` and see what moved.
 
+Section 5a is the one addition that arrived the other way round. The dedup
+lookback was a correctness fix, not an optimisation — it was going in whatever
+it cost. What the measurement decided was the *bound*: 7 days rather than
+unbounded, at 6% rather than a scan that grows with history. Measuring after
+you have committed to a change is still worth doing when the number picks a
+parameter.
+
 ## Reproducing
 
 ```bash
@@ -324,6 +376,24 @@ make datagen CONFIG=/tmp/stress_parquet.yaml
 ```
 
 `LAKE=` and `RAW=` override the inputs.
+
+Section 5a is not part of `make bench` — it times whole `process_all` runs
+rather than individual queries, so there is no event-log stage to read. It needs
+a stress dataset whose replays arrive late, then Silver run twice over one
+Bronze:
+
+```bash
+sed -e 's|dir: data/raw_stress|dir: data/raw_stress_late|' \
+    -e 's|duplicate_replay_delay_days: 0|duplicate_replay_delay_days: 1|' \
+    config/datagen.stress.yaml > /tmp/stress_late.yaml
+make datagen CONFIG=/tmp/stress_late.yaml
+```
+
+then call `pipeline.silver.process_all` with `dedup_lookback_days=0` and `=7`
+against the same Bronze, deleting Silver and quarantine between arms, on an
+idle machine. The row counts are deterministic and settle the correctness
+question on their own; the wall times are not, so treat the gap as an order of
+magnitude rather than a figure.
 
 On the standalone cluster, with the driver inside a container so the lake is at
 the path the executors see:
