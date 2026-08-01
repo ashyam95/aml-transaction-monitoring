@@ -104,7 +104,7 @@ scoped to an arbitrary slice of time.
 Bronze is immune because it only attaches audit columns — there is no
 cross-row logic to narrow.
 
-## Why Silver is not streamed here yet
+## The dedup question, and the answer nobody wanted
 
 Silver's dedup is `row_number()` over a window partitioned by `txn_id`, keeping
 the first occurrence and quarantining replays as `duplicate_txn`. Put that
@@ -113,19 +113,74 @@ split across two micro-batches — the same `txn_id` arriving in Monday's file
 and again in Tuesday's — sails through, and the quarantine reason that exists
 precisely to catch it never fires.
 
-That is not a bug to paper over with a comment; it is a design decision with
-real options:
+So the plan was to pick a streaming strategy that matched the batch path:
 
 | Approach | Cost |
 |---|---|
 | `dropDuplicatesWithinWatermark` | needs an event-time watermark; drops rather than quarantines, losing the evidence |
 | Delta `MERGE` on `txn_id` | correct against the whole table, but a join per micro-batch |
-| Accept micro-batch scope | fast, and silently weaker than the batch path |
+| Accept micro-batch scope | fast, and weaker than the batch path |
 
-Picking between those is Phase 4b's job, and it needs the watermark discussion
-that comes with the streaming velocity rule. Streaming Bronze now and Silver
-later is deliberate: shipping a streaming Silver whose dedup is quietly weaker
-than the batch one would be worse than not shipping it.
+Before picking, one question was worth asking: **can this project's data even
+tell these three apart?** It could not. `duplicate_txn` appends a copy carrying
+the same `txn_id`, and the delivery date was looked up *by* `txn_id`, so both
+copies always landed in the same file. Every strategy in that table scores
+identically on input like that. The choice would have been taste presented as
+evidence.
+
+Fixing the generator (`duplicate_replay_delay_days`) and re-running the
+**batch** pipeline answered the question by dissolving it:
+
+```
+duplicate_replay_delay_days = 0     duplicate_replay_delay_days = 1
+injected duplicates : 6             injected duplicates : 6
+quarantined as dup  : 6             quarantined as dup  : 1
+MISSED              : []            MISSED              : 5 ← in Silver twice
+```
+
+`process_batch` filters Bronze to one `batch_id` *before* the window runs. The
+batch path was never table-scoped either. The reference implementation had the
+bug the streaming design was trying to avoid, and it had it in production-shaped
+code for months.
+
+**Zero loss still held the whole time.** `bronze == silver + quarantine` is
+true whether a replay is rejected or accepted — one row rejected and one row
+accepted sum the same either way. A totals check cannot see a row that went to
+the wrong side of the split, which is worth remembering the next time a
+reconciliation number is offered as proof that a pipeline is correct.
+
+### What the fix looks like
+
+`previously_seen()` collects the `txn_id`s from the previous
+`DEDUP_LOOKBACK_DAYS` days and left-joins them in. Two details carry the weight:
+
+**Read the seen-set from Bronze, not from Silver.** `process_batch` overwrites
+its own partition, so it can be re-run — after a failure, or to pick up a
+contract change. If the check read its own output, the second run would find
+the first run's rows and quarantine transactions it had already accepted.
+Bronze records what *arrived*, and that does not change when Silver is rebuilt.
+This is the streaming instinct — never let a query's output become its input —
+applied to a batch job.
+
+**Bound the window, and bound it on the partition column.** An unbounded check
+re-reads all of Bronze every batch, so its cost grows with history while what
+it is looking for does not. Both bounds compare `batch_id` as a plain string;
+`YYYY-MM-DD` sorts chronologically, so the planner prunes to at most
+`lookback_days` partitions instead of scanning and filtering. Seven days
+comfortably covers a p99 delivery lag of three. A replay older than the window
+is missed, deliberately, and a test states it rather than leaving it to be
+found.
+
+That is the same shape as a watermark: a bounded amount of the past, kept
+because keeping all of it costs more every day. The difference is only that a
+watermark bounds *state* and this bounds a *scan*.
+
+### And so the streaming choice makes itself
+
+The batch fix is a bounded lookback join against Bronze. Inside `foreachBatch`,
+a micro-batch is a static DataFrame and Bronze is a Delta table — so the same
+query runs unchanged. There is no third strategy to invent, and no gap between
+the two paths to explain away.
 
 ---
 

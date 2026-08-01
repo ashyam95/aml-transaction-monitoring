@@ -22,7 +22,7 @@ corruption type the generator injects:
 | `future_timestamp` | event date after the batch's processing date | `future_timestamp` |
 | `unknown_account` | account id absent from the dimension (broadcast join) | `unknown_account` |
 | `balance_break` | before/after doesn't tie out with amount | `balance_break` |
-| `duplicate_txn` | repeated `txn_id`; first row kept, replays rejected | `duplicate_txn` |
+| `duplicate_txn` | repeated `txn_id` in this batch or the previous `DEDUP_LOOKBACK_DAYS` days; first row kept, replays rejected | `duplicate_txn` |
 
 A row can fail several checks — `failure_reason` joins them all with `;`
 (e.g. a flipped-negative amount also breaks the balance tie-out). Quarantine

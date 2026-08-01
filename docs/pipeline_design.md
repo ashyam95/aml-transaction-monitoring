@@ -73,6 +73,14 @@ measured for detection.
   first row per `txn_id` in ingest order; quarantine subsequent copies as
   `duplicate` — even when the copies differ (a replay can carry later
   corruption).
+- **Duplicate scope**, which is the part that has to be said out loud:
+  `process_batch` handles one `batch_id`, so "first row in ingest order" means
+  nothing on its own — a replay in the next day's file would be a first row
+  too. The check also compares against `txn_id`s ingested in the previous
+  `DEDUP_LOOKBACK_DAYS` days, read from **Bronze** so that reprocessing a batch
+  does not see its own earlier output. The window is bounded, so a replay older
+  than the lookback is missed by design. Leaving this scope unstated is exactly
+  how it went wrong once already.
 - PII masking: salted SHA-256 on names and account numbers. The salt comes
   from an environment variable and a *cryptographic* RNG — never from the
   simulation seed, never committed.

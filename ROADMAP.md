@@ -138,7 +138,7 @@ where dbt makes column lineage tractable over SQL.
 - [x] Equivalence with the batch path asserted row-for-row — if the two disagree there is no point comparing anything else
 - [x] `make stream` runs it: files land while a query consumes them, so the stream is watched noticing files that appear *after* it started
 - [x] Concepts note: triggers, checkpoints, why exactly-once is a property of the sink, and the `foreachBatch` scope trap
-- [ ] **Silver deliberately not streamed yet.** Its dedup is a window over `txn_id`; inside `foreachBatch` that silently narrows to "within this micro-batch", so a duplicate split across two micro-batches evades the `duplicate_txn` quarantine entirely. Fixing it properly (watermark, or Delta MERGE) needs the event-time discussion that comes with 4b
+- [x] **Silver deliberately not streamed yet.** Its dedup is a window over `txn_id`; inside `foreachBatch` that silently narrows to "within this micro-batch". Resolved in 4b-dedup below, which found the batch path had the same defect
 **4b-prep. Late arrival** ✅
 - [x] `late_arrival: {rate, max_delay_days}` moves **only** the delivery date — which daily batch a row lands in. `event_ts` is never touched, so no rule can tell the difference; a test asserts the transaction facts stay byte-identical with it on
 - [x] **The gap it closes:** the lag between event time and arrival was exactly 0 for all 50,156 rows, measured. Watermarks were untestable — one that never has to wait proves nothing
@@ -146,6 +146,15 @@ where dbt makes column lineage tractable over SQL.
 - [x] Default `rate: 0.0`, so the existing dataset and every checked-in fingerprint are unchanged and this is opt-in
 - [x] Rows delayed past the end of the run are **clamped, not dropped** — dropping would delete rows the ground-truth labels reference, the failure `verify_labels` exists to catch
 - [x] Deliberately distinct from the `future_timestamp` corruption, which pushes the event *ahead* of its batch; late arrival leaves the event alone and delivers it *behind*. The first test helper conflated them and had to be corrected
+**4b-dedup. Make dedup independent of delivery** ✅
+- [x] **The design question dissolved instead of being answered.** The plan was to pick a streaming dedup strategy that matched the batch path. First check: could the data tell the candidates apart? It could not — `duplicate_txn` appends a copy sharing the `txn_id`, and delivery was keyed *by* `txn_id`, so both copies always landed in the same file. Every strategy scores identically on that input
+- [x] `duplicate_replay_delay_days` makes delivery a property of the **row**, not of the transaction — two rows can share an id and still arrive on different days, which is what an upstream retry looks like. Default `0`, so every checked-in fingerprint holds
+- [x] **Feeding that input to the batch pipeline found the same bug there.** `process_batch` filters Bronze to one `batch_id` *before* the dedup window runs, so it was never table-scoped either. 5 of 6 cross-file replays landed in Silver as two independent transactions. The reference implementation had the defect the streaming design was trying to avoid
+- [x] **Zero loss held the entire time.** `bronze == silver + quarantine` is true whether a replay is rejected or accepted — the totals balance either way. A reconciliation check cannot see a row that went to the wrong side of a split
+- [x] Fix: `previously_seen()` left-joins the `txn_id`s from the previous `DEDUP_LOOKBACK_DAYS` days. Read from **Bronze**, never from Silver — `process_batch` overwrites its own partition, so reading its own output would make a re-run quarantine rows the first run accepted
+- [x] The window is bounded on the partition column as a **string**: `batch_id` is `YYYY-MM-DD`, lexical order is chronological, so the planner prunes to ≤ `lookback_days` partitions instead of scanning. An unbounded check costs more every day the feed runs while what it looks for stays the same size
+- [x] The invariant that matters: build the same world twice, replays together and replays a day apart, and Silver and quarantine come out **identical**. Which extract a row travelled in no longer changes the answer
+- [ ] Streaming Silver, which is now the same query inside `foreachBatch` — a micro-batch is a static DataFrame and Bronze is a Delta table, so there is no second strategy to invent
 - [ ] Streaming velocity rule (windows + watermarks) evaluated against ground truth; heavy typologies stay nightly-batch — the realistic hybrid
 - [ ] Concepts notes: event-time vs processing-time, watermarks & late data, exactly-once semantics
 - [ ] Stretch: swap file source for Redpanda (Kafka-compatible broker); streaming layering rule as a stream-stream join
