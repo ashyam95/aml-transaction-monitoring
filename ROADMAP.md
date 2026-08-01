@@ -131,8 +131,14 @@ where dbt makes column lineage tractable over SQL.
 
 ## Phase 4 — Streaming (near-real-time)
 
-- [ ] Replay emitter: datagen output re-emitted as an accelerated event stream (file-source landing dir first)
-- [ ] Streaming Bronze → Silver with Structured Streaming (`foreachBatch` quarantine routing, checkpointed, exactly-once)
+**4a. Streaming foundation** ✅
+- [x] Replay emitter: batch files re-emitted into a landing directory in batch order, paced, and **atomically** — a file source will happily read a half-written file, so each lands under a dotted name and is renamed
+- [x] Streaming Bronze: file source with the contract's schema (never inferred), `foreachBatch`, checkpointed, `maxFilesPerTrigger` bounded so a fresh query against a full directory is not just a batch job
+- [x] **Exactly-once is two mechanisms.** The checkpoint stops re-*reads*; Delta's `txnAppId`/`txnVersion` stop re-*writes*, which is what a driver dying between committing data and recording progress would otherwise cause. Both pinned by tests, including that idempotency does not degenerate into ignoring everything after the first write
+- [x] Equivalence with the batch path asserted row-for-row — if the two disagree there is no point comparing anything else
+- [x] `make stream` runs it: files land while a query consumes them, so the stream is watched noticing files that appear *after* it started
+- [x] Concepts note: triggers, checkpoints, why exactly-once is a property of the sink, and the `foreachBatch` scope trap
+- [ ] **Silver deliberately not streamed yet.** Its dedup is a window over `txn_id`; inside `foreachBatch` that silently narrows to "within this micro-batch", so a duplicate split across two micro-batches evades the `duplicate_txn` quarantine entirely. Fixing it properly (watermark, or Delta MERGE) needs the event-time discussion that comes with 4b
 - [ ] Streaming velocity rule (windows + watermarks) evaluated against ground truth; heavy typologies stay nightly-batch — the realistic hybrid
 - [ ] Concepts notes: event-time vs processing-time, watermarks & late data, exactly-once semantics
 - [ ] Stretch: swap file source for Redpanda (Kafka-compatible broker); streaming layering rule as a stream-stream join

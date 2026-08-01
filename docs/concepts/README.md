@@ -24,3 +24,4 @@ here, in the same PR — like `ROADMAP.md`, these docs move with the code.
 | [Spark: local vs cluster](spark-local-vs-cluster.md) | Driver/executor topology, the three things that break when executors leave the process, and what standalone doesn't give you |
 | [Lineage & time travel](lineage-and-time-travel.md) | The four granularities of lineage, how it's captured in practice, and reconstructing a table as it was |
 | [Why distributed work costs what it costs](why-distributed-work-costs-what-it-costs.md) | Shuffle, broadcast vs sort-merge joins, skew and salting, partition pruning, and the cost of a Python UDF |
+| [Streaming & exactly-once](streaming-and-exactly-once.md) | Triggers, checkpoints, why exactly-once is a property of the sink, and the `foreachBatch` trap |
