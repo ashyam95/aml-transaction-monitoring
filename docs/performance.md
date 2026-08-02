@@ -234,10 +234,10 @@ sounds expensive — the kind of thing you would expect to have to argue for.
 Measured over all 90 stress batches, with replays delivered a day after the
 rows they copy (`duplicate_replay_delay_days: 1`):
 
-| | Silver rows | caught as `duplicate_txn` | Silver total |
+| | Silver rows | caught as `duplicate_txn` | Silver total (2 passes) |
 |---|---:|---:|---:|
-| lookback off | 2,859,835 | 23 | 565.1s |
-| lookback 7d | **2,856,991** | **2,884** | 599.0s |
+| lookback off | 2,859,835 | 23 | 565.1s, 556.8s |
+| lookback 7d | **2,856,991** | **2,884** | 599.0s, 606.5s |
 
 Two readings, and the first matters more than the timing.
 
@@ -252,15 +252,17 @@ The gap between 2,844 extra rows and 2,861 extra catches is not an error: some
 replays carry other corruption too, so they were already quarantined for a
 different reason and now simply gain `duplicate_txn` alongside it.
 
-The row counts are exact and reproducible. The wall times are one pair, and
-**+34s on 565s is close enough to this harness's noise floor that the honest
-claim is "single-digit percent", not "6.0%"** — cold JVMs, no warm-up, as the
-caveat at the top of this document says.
+The row counts are identical across both passes — this is deterministic, not a
+sample. The wall times are not, which is why there are two of each: within an
+arm the spread is ~8s, and **the two arms do not overlap** — both "off" runs
+land below both "on" runs, with a floor of 34s between them. That is what makes
+the cost real rather than noise. Its size is **6–9%**, and quoting a single
+figure would be pretending to a precision two cold-JVM pairs do not have.
 
-Single-digit is the finding that matters anyway, because the obvious worry
-about a join against history is that it is *not* single-digit. It stays cheap
-for the reason section 5 just measured: both bounds compare `batch_id` as a
-string, `YYYY-MM-DD` sorts chronologically, so the lookback reads **7
+Single-digit percent is the finding worth having, because the obvious worry
+about a join against history is that it would *not* be single-digit. It stays
+cheap for the reason section 5 just measured: both bounds compare `batch_id` as
+a string, `YYYY-MM-DD` sorts chronologically, so the lookback reads **7
 partitions, not 90**. Written as an unbounded `WHERE batch_id < current` it
 would still be correct and would scan the whole table every batch, growing more
 expensive every day the feed runs while the thing it looks for stays the same
@@ -352,9 +354,9 @@ join, or upgrade Spark can run `make bench` and see what moved.
 Section 5a is the one addition that arrived the other way round. The dedup
 lookback was a correctness fix, not an optimisation — it was going in whatever
 it cost. What the measurement decided was the *bound*: 7 days rather than
-unbounded, at 6% rather than a scan that grows with history. Measuring after
-you have committed to a change is still worth doing when the number picks a
-parameter.
+unbounded, at single-digit percent rather than a scan that grows with history.
+Measuring after you have committed to a change is still worth doing when the
+number picks a parameter.
 
 ## Reproducing
 
@@ -391,9 +393,9 @@ make datagen CONFIG=/tmp/stress_late.yaml
 
 then call `pipeline.silver.process_all` with `dedup_lookback_days=0` and `=7`
 against the same Bronze, deleting Silver and quarantine between arms, on an
-idle machine. The row counts are deterministic and settle the correctness
-question on their own; the wall times are not, so treat the gap as an order of
-magnitude rather than a figure.
+idle machine. Run the pair twice: the row counts are deterministic and settle
+the correctness question on their own, but a sub-10% wall-time gap needs the
+arms to separate across repeats before it means anything.
 
 On the standalone cluster, with the driver inside a container so the lake is at
 the path the executors see:
