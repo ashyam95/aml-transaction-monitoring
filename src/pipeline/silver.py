@@ -38,12 +38,26 @@ BALANCE_TOLERANCE = 0.02  # ledger stamps round to 2dp; genuine breaks are >= 50
 # replay that crossed a file boundary. It can now, and five of six escaped.
 #
 # The window is bounded rather than unbounded, and the bound is the interesting
-# part: an unbounded check re-reads the whole of Bronze on every batch, so its
-# cost grows with history while the thing it is looking for does not. Seven days
-# covers the delivery lag this feed actually produces — p99 is 3 days at
-# `late_arrival: {rate: 0.15, max_delay_days: 4}` — with room to spare. A replay
-# older than the window is missed, deliberately; raise this if a feed's retries
-# are slower, and pay the scan.
+# part. Measured over 90 stress batches, per-batch cost against no check at all:
+#
+#     bounded, 7 days     +9%
+#     unbounded          +31%
+#
+# and that 31% is the *best* it will ever look. An unbounded check re-reads more
+# of Bronze every day the feed runs — at 90 batches it averages 45 partitions
+# per batch, at a year it averages 182 — while the thing it looks for stays the
+# same size. The bounded one reads 7 forever.
+#
+# Seven days is not derived from a measured replay distribution, because there
+# isn't one: an upstream retry is an operational event, not a random variable.
+# It comfortably covers the retry-a-day-later case. It does NOT cover the
+# duplicate that actually hurts in production — somebody re-runs last month's
+# extract and thirty days of rows arrive again — and no practical window would.
+#
+# That is why the bound is safe to keep: `reconciliation.duplicates_ok` checks
+# the *whole* of Silver for repeated txn_ids once per run, so anything this
+# window misses is reported rather than silently accepted. Bounded-and-loud
+# beats unbounded-and-expensive; bounded-and-silent would be worse than either.
 DEDUP_LOOKBACK_DAYS = 7
 
 # The quarantine vocabulary: reason name -> plain-language meaning. Order here
