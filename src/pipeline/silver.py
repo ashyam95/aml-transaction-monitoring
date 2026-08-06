@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import operator
 import os
+from datetime import date, timedelta
 from functools import reduce
 
 import yaml
@@ -29,6 +30,36 @@ from pipeline.lineage import stamp
 
 BALANCE_TOLERANCE = 0.02  # ledger stamps round to 2dp; genuine breaks are >= 50
 
+# How many earlier days of Bronze the duplicate check compares against.
+#
+# `process_batch` handles one batch_id, so on its own it can only see replays
+# that shared a file with the row they copy. That was the entire dedup for a
+# long time, and it looked correct because the generator could not produce a
+# replay that crossed a file boundary. It can now, and five of six escaped.
+#
+# The window is bounded rather than unbounded, and the bound is the interesting
+# part. Measured over 90 stress batches, per-batch cost against no check at all:
+#
+#     bounded, 7 days     +9%
+#     unbounded          +31%
+#
+# and that 31% is the *best* it will ever look. An unbounded check re-reads more
+# of Bronze every day the feed runs — at 90 batches it averages 45 partitions
+# per batch, at a year it averages 182 — while the thing it looks for stays the
+# same size. The bounded one reads 7 forever.
+#
+# Seven days is not derived from a measured replay distribution, because there
+# isn't one: an upstream retry is an operational event, not a random variable.
+# It comfortably covers the retry-a-day-later case. It does NOT cover the
+# duplicate that actually hurts in production — somebody re-runs last month's
+# extract and thirty days of rows arrive again — and no practical window would.
+#
+# That is why the bound is safe to keep: `reconciliation.duplicates_ok` checks
+# the *whole* of Silver for repeated txn_ids once per run, so anything this
+# window misses is reported rather than silently accepted. Bounded-and-loud
+# beats unbounded-and-expensive; bounded-and-silent would be worse than either.
+DEDUP_LOOKBACK_DAYS = 7
+
 # The quarantine vocabulary: reason name -> plain-language meaning. Order here
 # is the order checks are evaluated and joined into `failure_reason`.
 QUARANTINE_REASONS: dict[str, str] = {
@@ -39,7 +70,10 @@ QUARANTINE_REASONS: dict[str, str] = {
     "future_timestamp": "event date is after the batch's processing date",
     "unknown_account": "an account id is absent from the accounts dimension",
     "balance_break": "before/after balances do not tie out with the amount",
-    "duplicate_txn": "txn_id already seen; the first row is kept and replays rejected",
+    "duplicate_txn": (
+        "txn_id already seen, in this batch or in the previous "
+        f"{DEDUP_LOOKBACK_DAYS} days; the first row is kept and replays rejected"
+    ),
 }
 
 
@@ -85,7 +119,42 @@ def _required_null(contract: list[dict]) -> Column:
     return reduce(operator.or_, conditions)
 
 
-def _failure_reasons(df: DataFrame, contract: list[dict], known_accounts: DataFrame) -> DataFrame:
+def previously_seen(
+    spark: SparkSession, bronze_path: str, batch_id: str, lookback_days: int
+) -> DataFrame | None:
+    """`txn_id`s that arrived in the days *before* this batch. None disables it.
+
+    Read from **Bronze**, not from Silver or quarantine, and the distinction is
+    load-bearing. `process_batch` overwrites its own partition, so it can be
+    re-run — after a failure, or to pick up a contract change. If the seen-set
+    came from this function's own output, the second run would find the first
+    run's rows and quarantine transactions it had already accepted. Bronze is
+    the record of what *arrived*, which does not change when Silver is rebuilt,
+    so the answer depends on the input rather than on the run history.
+
+    Both bounds compare the partition column as a plain string. `batch_id` is
+    `YYYY-MM-DD`, where lexical order is chronological order, so this prunes to
+    at most `lookback_days` partitions instead of reading the table and
+    filtering — visible in the plan as a partition filter rather than a scan.
+    """
+    if lookback_days <= 0:
+        return None
+    floor = (date.fromisoformat(batch_id) - timedelta(days=lookback_days)).isoformat()
+    return (
+        spark.read.format("delta")
+        .load(bronze_path)
+        .where((F.col("batch_id") >= F.lit(floor)) & (F.col("batch_id") < F.lit(batch_id)))
+        .select("txn_id")
+        .distinct()
+    )
+
+
+def _failure_reasons(
+    df: DataFrame,
+    contract: list[dict],
+    known_accounts: DataFrame,
+    seen_before: DataFrame | None = None,
+) -> DataFrame:
     """Return df with a `_reasons` array column; empty array means clean."""
     amount = F.col("amount").cast("double")
     event_ts = F.to_timestamp(F.col("event_ts"))
@@ -112,6 +181,16 @@ def _failure_reasons(df: DataFrame, contract: list[dict], known_accounts: DataFr
         .withColumn("_rn", F.row_number().over(Window.partitionBy("txn_id").orderBy(F.col("source_file"))))
     )
 
+    # `_rn` catches replays inside this batch; `_seen_before` catches the ones
+    # that arrived in an earlier file. Not broadcast on purpose: the seen-set
+    # grows with the lookback and the feed, unlike the accounts dimension above,
+    # so let the planner pick the join rather than pinning a choice that only
+    # holds at test scale.
+    if seen_before is None:
+        df = df.withColumn("_seen_before", F.lit(None).cast("boolean"))
+    else:
+        df = df.join(seen_before.withColumn("_seen_before", F.lit(True)), "txn_id", "left")
+
     def tie_out(before: str, after: str, sign: int):
         return (
             F.col(before).isNotNull()
@@ -133,13 +212,13 @@ def _failure_reasons(df: DataFrame, contract: list[dict], known_accounts: DataFr
         | (F.col("dest_account").isNotNull() & F.col("_dest_known").isNull()),
         "balance_break": tie_out("orig_balance_before", "orig_balance_after", -1)
         | tie_out("dest_balance_before", "dest_balance_after", +1),
-        "duplicate_txn": F.col("_rn") > 1,
+        "duplicate_txn": (F.col("_rn") > 1) | F.col("_seen_before").isNotNull(),
     }
 
     # Indexing by QUARANTINE_REASONS (not by `checks`) makes the documented
     # vocabulary authoritative: a check with no documented reason is a KeyError.
     reasons = F.array_compact(F.array(*[F.when(checks[name], F.lit(name)) for name in QUARANTINE_REASONS]))
-    return df.withColumn("_reasons", reasons).drop("_orig_known", "_dest_known", "_rn")
+    return df.withColumn("_reasons", reasons).drop("_orig_known", "_dest_known", "_rn", "_seen_before")
 
 
 def _mask(df: DataFrame, registry_path: str, salt: str, table: str = "transactions") -> DataFrame:
@@ -164,12 +243,14 @@ def process_batch(
     registry_path: str,
     salt: str,
     run_log=None,
+    dedup_lookback_days: int = DEDUP_LOOKBACK_DAYS,
 ) -> dict:
     contract = load_contract(contract_path)
     known_accounts = spark.read.option("header", True).csv(accounts_csv).select("account_id")
 
     bronze = spark.read.format("delta").load(bronze_path).where(F.col("batch_id") == batch_id)
-    flagged = _failure_reasons(bronze, contract, known_accounts).cache()
+    seen_before = previously_seen(spark, bronze_path, batch_id, dedup_lookback_days)
+    flagged = _failure_reasons(bronze, contract, known_accounts, seen_before).cache()
 
     raw_columns = [c["name"] for c in contract] + list(AUDIT_COLUMNS)
     quarantine = (
@@ -226,6 +307,7 @@ def process_all(
     registry_path: str,
     salt: str,
     run_log=None,
+    dedup_lookback_days: int = DEDUP_LOOKBACK_DAYS,
 ) -> list[dict]:
     batch_ids = [
         row["batch_id"]
@@ -248,6 +330,7 @@ def process_all(
             registry_path=registry_path,
             salt=salt,
             run_log=run_log,
+            dedup_lookback_days=dedup_lookback_days,
         )
         for batch_id in batch_ids
     ]

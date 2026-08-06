@@ -157,6 +157,20 @@ corruption:
     balance_break: 0.002      # after-balance stops adding up   -> balance tie-out
     duplicate_txn: 0.001      # same txn_id appears twice       -> dedup logic
 
+  # How many days after the original a duplicate_txn replay is *delivered*.
+  # The replay is byte-identical, event_ts included — only the file it travels
+  # in changes.
+  #
+  #   0 = both copies in the same batch file. This is a real shape (one extract
+  #       emitting a row twice) and is what every checked-in fingerprint was
+  #       recorded against, so it stays the default.
+  #   1+ = the retry landed in a later day's extract, which is the other real
+  #       shape and the more interesting one. Batch dedup is a window over the
+  #       whole table and catches it either way; a streaming dedup scoped to one
+  #       micro-batch only catches the 0 case. With this at 0 those two are
+  #       indistinguishable, so raise it when you want to prove which you have.
+  duplicate_replay_delay_days: 0
+
 output:
   # Everything is written under this directory:
   #   batches/batch_YYYY-MM-DD.*    - what the pipeline ingests (see batch_format)

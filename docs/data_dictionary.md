@@ -101,7 +101,7 @@ Rejected rows, kept as **raw strings** — the bad value is the evidence. Nothin
 | `future_timestamp` | event date is after the batch's processing date |
 | `unknown_account` | an account id is absent from the accounts dimension |
 | `balance_break` | before/after balances do not tie out with the amount |
-| `duplicate_txn` | txn_id already seen; the first row is kept and replays rejected |
+| `duplicate_txn` | txn_id already seen, in this batch or in the previous 7 days; the first row is kept and replays rejected |
 
 ### `gold.sar_candidates`
 

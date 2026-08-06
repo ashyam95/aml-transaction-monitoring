@@ -49,6 +49,81 @@ def test_report_persisted_as_delta_and_idempotent(spark, recon):
     assert spark.read.format("delta").load(recon.report_path).count() == len(recon.rows)
 
 
+class TestTheCheckThatCatchesWhatTotalsCannot:
+    """A third identity, because the first two are blind to one whole failure.
+
+    `rows_ok` and `amounts_ok` are control totals: they prove Bronze's rows and
+    amounts were *routed*, not altered. Neither can see a duplicate that
+    survived into Silver, because a transaction accepted twice and a
+    transaction accepted once plus its replay rejected produce identical
+    totals. That is not a hypothetical — it is precisely how a per-file dedup
+    window passed every reconciliation run for months.
+
+    Silver's dedup lookback is deliberately bounded, so a replay older than the
+    window is missed by design. The bound is a cost decision and a reasonable
+    one; the missed row being *silent* is not. This is the backstop: one
+    aggregation over one column, run once per pipeline run rather than once per
+    batch, which is the affordable place to put a whole-table question.
+    """
+
+    def test_a_clean_lake_reports_no_duplicates(self, recon):
+        for row in recon.rows:
+            assert row["duplicates_ok"], f"batch {row['batch_id']} has duplicate rows: {row}"
+            assert row["silver_duplicate_rows"] == 0
+
+    def test_a_duplicate_that_reached_silver_is_reported(self, spark, lake, tmp_path):
+        """Plant exactly the row a too-short lookback would have let through."""
+        silver = spark.read.format("delta").load(lake.paths.silver)
+        victim = silver.limit(1).collect()[0]
+        polluted = str(tmp_path / "silver_with_dupe")
+        silver.union(silver.where(silver.txn_id == victim["txn_id"])).write.format("delta").save(polluted)
+
+        rows = reconcile(
+            spark,
+            bronze_path=lake.paths.bronze,
+            silver_path=polluted,
+            quarantine_path=lake.paths.quarantine,
+            report_path=str(tmp_path / "recon_dupe"),
+        )
+        flagged = [r for r in rows if not r["duplicates_ok"]]
+        assert flagged, "a transaction is in Silver twice and reconciliation said nothing"
+        assert sum(r["silver_duplicate_rows"] for r in flagged) == 2, (
+            "both copies count — neither is the legitimate one once dedup has failed"
+        )
+
+    def test_the_old_identities_stay_silent_about_it(self, spark, lake, tmp_path):
+        """The point of adding a third check, stated as a test.
+
+        Row and amount totals are computed from Silver itself, so a duplicated
+        Silver row inflates the left and right sides of nothing — it simply
+        makes `bronze_rows == silver_rows + quarantine_rows` false. Which means
+        `rows_ok` *does* fire here. What it cannot do is say why, and it stays
+        true in the real failure, where the duplicate arrived in Bronze too.
+        """
+        bronze = spark.read.format("delta").load(lake.paths.bronze)
+        silver = spark.read.format("delta").load(lake.paths.silver)
+        victim = silver.limit(1).collect()[0]
+        clone = silver.where(silver.txn_id == victim["txn_id"])
+
+        polluted_bronze = str(tmp_path / "bronze_with_dupe")
+        polluted_silver = str(tmp_path / "silver_with_dupe2")
+        bronze.union(bronze.where(bronze.txn_id == victim["txn_id"])).write.format("delta").save(
+            polluted_bronze
+        )
+        silver.union(clone).write.format("delta").save(polluted_silver)
+
+        rows = reconcile(
+            spark,
+            bronze_path=polluted_bronze,
+            silver_path=polluted_silver,
+            quarantine_path=lake.paths.quarantine,
+            report_path=str(tmp_path / "recon_both"),
+        )
+        assert all(r["rows_ok"] for r in rows), "premise broken: totals should still balance"
+        assert all(r["amounts_ok"] for r in rows), "premise broken: amounts should still balance"
+        assert not all(r["duplicates_ok"] for r in rows), "the new check missed it too"
+
+
 def test_reconciliation_narrates(spark, lake, tmp_path):
     from pipeline.events import RunLog
 

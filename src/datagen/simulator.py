@@ -25,10 +25,16 @@ class SimulationResult:
     accounts: list[Account]
     labels: list[GroundTruthLabel]
     corruptions: list[CorruptionRecord]
-    # txn_id -> the day the source system "processed" the row (its pre-corruption
-    # event date). Batch files are keyed by this, so a future_timestamp-corrupted
-    # row still arrives in its original day's extract — corrupted and detectable.
-    processing_dates: dict[str, object]
+    # One delivery date per *row* of `transactions`, positionally aligned: the
+    # day the source system "processed" it. Batch files are keyed by this, so a
+    # future_timestamp-corrupted row still arrives in its original day's extract
+    # — corrupted and detectable.
+    #
+    # Per row rather than per txn_id, because a `duplicate_txn` replay shares
+    # its id with the row it copies and can still arrive on a different day. An
+    # id-keyed map could not represent that, and its inability was silently
+    # deciding a design question downstream (see `delivery_schedule`).
+    processing_dates: list[object]
 
 
 class LabelIntegrityError(RuntimeError):
@@ -98,6 +104,41 @@ def delivery_dates(txns: list[Transaction], config: DatagenConfig, rng) -> dict[
         # min(), not a drop: a straggler still has to appear somewhere.
         on_time[txn_id] = min(on_time[txn_id] + timedelta(days=int(days)), last_day)
     return on_time
+
+
+def delivery_schedule(
+    txns: list[Transaction], base: dict[str, object], config: DatagenConfig
+) -> list[object]:
+    """Spread each row's delivery date, so a replay can miss its original's file.
+
+    `delivery_dates` answers "when did this transaction arrive" for a set of
+    distinct transactions. This answers it for the *rows* that actually get
+    written, which is not the same question once `duplicate_txn` has appended a
+    copy carrying the same `txn_id`.
+
+    Before this existed, both copies looked up one id-keyed date and therefore
+    always landed in the same batch file. That is a legitimate shape — a single
+    extract emitting a row twice — but it was the *only* shape available, and it
+    made two very different dedup strategies score identically: a window over the
+    whole table and a window over one micro-batch both catch a replay that
+    shares a file with its original. The thing that separates them is a replay
+    that does not, and the generator could not produce one.
+
+    The nth sighting of an id is delivered n * `duplicate_replay_delay_days`
+    after the first, clamped to the last simulated day. A fixed step rather than
+    a distribution: what matters is whether the copies cross a file boundary,
+    not how far apart they end up.
+    """
+    delay = timedelta(days=config.duplicate_replay_delay_days)
+    last_day = config.start_date + timedelta(days=config.n_days - 1)
+    seen: dict[str, int] = {}
+    schedule = []
+    for txn in txns:
+        repeat = seen.get(txn.txn_id, 0)
+        seen[txn.txn_id] = repeat + 1
+        # min(), not a drop: a replay still has to appear somewhere.
+        schedule.append(min(base[txn.txn_id] + repeat * delay, last_day))
+    return schedule
 
 
 class Ledger:
@@ -175,9 +216,9 @@ class Simulator:
 
         txns = Ledger(accounts).stamp(txns)
         verify_labels(txns, labels)
-        # Captured before corruption: duplicates share the txn_id, and a
-        # mutated event_ts must not move a row to a different batch file.
-        processing_dates = delivery_dates(txns, config, rngf.stream("late_arrival"))
+        # Captured before corruption: a mutated event_ts must not move a row to
+        # a different batch file. Replays are dated afterwards, once they exist.
+        arrival = delivery_dates(txns, config, rngf.stream("late_arrival"))
 
         protected = {tid for label in labels for tid in label.txn_ids} if config.protect_scenarios else set()
         corruptions: list[CorruptionRecord] = []
@@ -194,5 +235,5 @@ class Simulator:
             accounts=accounts,
             labels=labels,
             corruptions=corruptions,
-            processing_dates=processing_dates,
+            processing_dates=delivery_schedule(txns, arrival, config),
         )

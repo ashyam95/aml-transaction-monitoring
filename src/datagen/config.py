@@ -37,6 +37,11 @@ class DatagenConfig:
     # existing fingerprint was recorded against.
     late_arrival_rate: float = 0.0
     late_arrival_max_delay_days: int = 3
+    # How many days after the original a `duplicate_txn` replay is delivered.
+    # 0 puts both copies in the same file, which is what every existing
+    # fingerprint was recorded against — and which makes a micro-batch-scoped
+    # dedup indistinguishable from a table-scoped one.
+    duplicate_replay_delay_days: int = 0
     accounts_per_customer: dict[int, float] = field(default_factory=lambda: {1: 1.0})
 
 
@@ -76,6 +81,10 @@ def config_from_dict(raw: dict) -> DatagenConfig:
         if not 0.0 <= rate <= 1.0:
             raise ConfigError(f"corruption rate {name} must be in [0, 1], got {rate}")
 
+    replay_delay = int(corruption.get("duplicate_replay_delay_days", 0))
+    if replay_delay < 0:
+        raise ConfigError(f"duplicate_replay_delay_days must be >= 0, got {replay_delay}")
+
     customers = raw.get("customers") or {}
     apc = {int(k): float(v) for k, v in (customers.get("accounts_per_customer") or {1: 1.0}).items()}
     if any(k < 1 for k in apc) or abs(sum(apc.values()) - 1.0) > 1e-6:
@@ -91,6 +100,7 @@ def config_from_dict(raw: dict) -> DatagenConfig:
         scenarios=scenarios,
         corruption_rates=rates,
         protect_scenarios=bool(corruption.get("protect_scenarios", True)),
+        duplicate_replay_delay_days=replay_delay,
         output_dir=str((raw.get("output") or {}).get("dir", "data/raw")),
         batch_format=str((raw.get("output") or {}).get("batch_format", "csv")),
         late_arrival_rate=float((raw.get("late_arrival") or {}).get("rate", 0.0)),

@@ -12,7 +12,7 @@ def test_writes_batches_accounts_and_ground_truth(small_config, tmp_path):
     write_outputs(result, tmp_path)
 
     batch_files = sorted((tmp_path / "batches").glob("batch_*.csv"))
-    n_processing_days = len({result.processing_dates[t] for t in result.transactions["txn_id"]})
+    n_processing_days = len(set(result.processing_dates))
     assert len(batch_files) == n_processing_days
 
     total_rows = sum(len(pd.read_csv(f)) for f in batch_files)

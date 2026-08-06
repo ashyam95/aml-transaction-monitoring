@@ -69,10 +69,11 @@ def test_end_to_end_determinism(small_config_module):
 
 
 def test_processing_dates_cover_every_transaction(result, small_config_module):
-    txn_ids = set(result.transactions["txn_id"])
-    assert set(result.processing_dates) == txn_ids
+    # One per row, not one per txn_id: a duplicate_txn replay shares its id with
+    # the row it copies and may be delivered on a different day.
+    assert len(result.processing_dates) == len(result.transactions)
     # Processing dates are pre-corruption event dates: always inside the sim window.
-    for d in result.processing_dates.values():
+    for d in result.processing_dates:
         offset = (d - small_config_module.start_date).days
         assert 0 <= offset < small_config_module.n_days
 

@@ -66,7 +66,9 @@ def write_outputs(result: SimulationResult, out_dir: str | Path, batch_format: s
 
     # Batches are keyed by processing date (the source system's extract day),
     # not event_ts — a corrupted timestamp must not move a row between files.
-    processing_day = result.transactions["txn_id"].map(result.processing_dates)
+    # One date per row, positionally aligned: two rows sharing a txn_id (a
+    # replay and the row it copies) can legitimately travel in different files.
+    processing_day = pd.Series(result.processing_dates, index=result.transactions.index)
     for day, batch in result.transactions.groupby(processing_day):
         _write_batch(batch, batches_dir / f"batch_{day.isoformat()}", batch_format)
 
