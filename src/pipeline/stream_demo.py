@@ -1,15 +1,24 @@
 """CLI: python -m pipeline.stream_demo [raw_dir] [lake_dir] [--days N] [--delay S]
 
-Replays generated batch files into a landing directory while a Structured
-Streaming query ingests them, so the two halves are watched doing their jobs
-rather than described.
+Replays generated batch files into a landing directory while two chained
+Structured Streaming queries consume them, so the pipeline is watched doing its
+job rather than described:
 
-The replay runs on a thread and the stream on the main one, because a stream
+    files land  ->  Bronze stream  ->  Bronze table  ->  Silver stream  ->  Silver + quarantine
+
+The replay runs on a thread and the queries on the main one, because a stream
 that has already been handed every file is not demonstrating anything: the
-point is that files appear *after* the query starts, and the query notices.
+point is that files appear *after* the queries start, and they notice.
+
+The two queries are drained in order at the end — Bronze first, then Silver —
+because Silver's source is Bronze's sink. Draining them the other way round
+would stop Silver before the last rows it is meant to process exist, which
+looks exactly like a bug and is worth seeing once.
 
     make stream                    # 5 days, half a second apart
     make stream DAYS=30 DELAY=0.1  # the whole month, fast
+
+Needs AML_MASKING_SALT, as any run that writes Silver does.
 """
 
 from __future__ import annotations
@@ -22,9 +31,11 @@ from pathlib import Path
 from pipeline.events import RunLog
 from pipeline.replay import replay_batches
 from pipeline.session import build_spark
-from pipeline.streaming import stream_bronze
+from pipeline.silver import resolve_salt
+from pipeline.streaming import stream_bronze, stream_silver
 
 CONTRACT = "config/schemas/bronze_transactions.json"
+REGISTRY = "config/pii_registry.yaml"
 
 
 def _arg(flag: str, default: float) -> float:
@@ -40,14 +51,20 @@ def main() -> None:
 
     landing = lake_dir / "landing"
     checkpoint = lake_dir / "_checkpoints" / "bronze"
+    silver_checkpoint = lake_dir / "_checkpoints" / "silver"
     bronze = lake_dir / "bronze" / "transactions"
+    silver = lake_dir / "silver" / "transactions"
+    quarantine = lake_dir / "silver" / "quarantine"
     # A demo starts from nothing: a stale checkpoint would skip the files this
     # run is about to emit, and the stream would sit there looking broken.
     shutil.rmtree(lake_dir, ignore_errors=True)
     landing.mkdir(parents=True, exist_ok=True)
 
+    # Read before any Spark work: failing on a missing salt after a minute of
+    # streaming is a worse experience than failing immediately.
+    salt = resolve_salt()
     run_log = RunLog(lake_dir / "events.jsonl")
-    spark = build_spark(app_name="aml-bronze-stream")
+    spark = build_spark(app_name="aml-stream-demo")
 
     emitted: list[Path] = []
 
@@ -65,7 +82,7 @@ def main() -> None:
     feeder.start()
 
     try:
-        query = stream_bronze(
+        bronze_query = stream_bronze(
             spark,
             str(landing),
             str(bronze),
@@ -74,14 +91,39 @@ def main() -> None:
             trigger_seconds=1.0,
             run_log=run_log,
         )
-        feeder.join()
-        # The feeder is done; let the query drain what it has not seen yet.
-        query.processAllAvailable()
-        query.stop()
+        # Silver cannot start until Bronze exists — a Delta stream needs a table
+        # to read, and the first micro-batch is what creates it.
+        while not (bronze / "_delta_log").exists():
+            bronze_query.awaitTermination(200)
+        silver_query = stream_silver(
+            spark,
+            bronze_path=str(bronze),
+            silver_path=str(silver),
+            quarantine_path=str(quarantine),
+            accounts_csv=str(raw_dir / "accounts.csv"),
+            contract_path=CONTRACT,
+            registry_path=REGISTRY,
+            salt=salt,
+            checkpoint_dir=str(silver_checkpoint),
+            trigger_seconds=1.0,
+            run_log=run_log,
+        )
 
-        rows = spark.read.format("delta").load(str(bronze)).count()
+        feeder.join()
+        # Drain in dependency order: Bronze's sink is Silver's source, so
+        # stopping Silver first would leave the last batches unprocessed.
+        bronze_query.processAllAvailable()
+        bronze_query.stop()
+        silver_query.processAllAvailable()
+        silver_query.stop()
+
+        def count(path):
+            return spark.read.format("delta").load(str(path)).count()
+
         batches = spark.read.format("delta").load(str(bronze)).select("batch_id").distinct().count()
-        print(f"\nstreamed {rows} rows across {batches} batch(es) into {bronze}")
+        print(f"\nstreamed {count(bronze)} rows across {batches} batch(es) into {bronze}")
+        print(f"  silver     {count(silver)}")
+        print(f"  quarantine {count(quarantine)}")
         print(f"events: {lake_dir / 'events.jsonl'}")
     finally:
         spark.stop()

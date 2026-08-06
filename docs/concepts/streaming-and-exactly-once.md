@@ -175,12 +175,58 @@ That is the same shape as a watermark: a bounded amount of the past, kept
 because keeping all of it costs more every day. The difference is only that a
 watermark bounds *state* and this bounds a *scan*.
 
-### And so the streaming choice makes itself
+### And so the streaming choice makes itself — with one twist
 
-The batch fix is a bounded lookback join against Bronze. Inside `foreachBatch`,
-a micro-batch is a static DataFrame and Bronze is a Delta table — so the same
-query runs unchanged. There is no third strategy to invent, and no gap between
-the two paths to explain away.
+The batch fix is a bounded lookback join against Bronze, and inside
+`foreachBatch` a micro-batch is a static DataFrame while Bronze is a Delta
+table, so the same query runs unchanged. No third strategy to invent.
+
+The twist is *what the stream should hand over*. Every other streaming stage
+here transforms the rows it is given. `stream_silver` does not — it reduces
+each micro-batch to the set of `batch_id`s it touched, and processes each of
+those **whole**, re-read from Bronze.
+
+That looks like discarding the streaming abstraction, and the reason it is not
+is worth internalising. Silver has two things scoped to a batch rather than to
+a row:
+
+- the first-seen dedup window, `row_number()` over `txn_id`;
+- the write, `replaceWhere batch_id = ...`, which rebuilds a partition.
+
+A micro-batch is an *arbitrary slice of rows*. Transform one directly and the
+dedup window narrows to that slice — a day split across two micro-batches gets
+deduped within each half, and a replay spanning the split walks through. That
+is the defect this entire section is about, recreated one level down inside the
+machinery built to prevent it. `replaceWhere` fails the same way: handed a
+partial batch, it deletes the rows that have not arrived yet.
+
+So **the unit of correctness stays the batch**, and the stream carries
+notification rather than data. This is not a workaround; it is the same shape
+as a sensor that waits for a partition to be ready and then runs a batch job
+over it, and a great deal of production "streaming" is exactly this.
+
+The cost is real: a batch whose rows arrive across several micro-batches is
+processed more than once. Because each pass rebuilds the partition rather than
+appending to it, repeats **converge** instead of accumulating — a test pins
+that — but they are still repeated work. A feed that trickled badly would want
+a completeness signal (a manifest, a close-of-day marker) rather than this.
+
+The general lesson: `foreachBatch` lets batch code run unchanged, and that is
+genuinely useful, but the *unit* your logic is correct over does not change
+just because the delivery mechanism did. Find that unit first, then decide what
+the stream is allowed to hand you.
+
+### Watching both stages
+
+`make stream` now runs the whole chain:
+
+```
+files land -> Bronze stream -> Bronze table -> Silver stream -> Silver + quarantine
+```
+
+Two queries, drained in dependency order — Bronze first, because its sink is
+Silver's source. Stopping Silver first would leave the last batches unprocessed
+and look exactly like a bug.
 
 ---
 
@@ -245,6 +291,8 @@ one, and would wrongly keep valid rows out of Silver.
 | Atomic landing (temp name + rename) | `replay._emit_atomically` |
 | Streaming Bronze, checkpointed | `src/pipeline/streaming.py` |
 | Idempotent micro-batch write | `streaming.write_micro_batch` |
+| Streaming Silver, batch-at-a-time | `streaming.stream_silver` |
+| Why the batch stays the unit | `tests/pipeline/test_streaming_silver.py` |
 | Watch it run | `make stream` |
 | Late arrival, and the lag it creates | `datagen.simulator.delivery_dates` |
 | Equivalence with the batch path | `tests/pipeline/test_streaming_bronze.py` |
