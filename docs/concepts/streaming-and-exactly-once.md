@@ -216,6 +216,68 @@ genuinely useful, but the *unit* your logic is correct over does not change
 just because the delivery mechanism did. Find that unit first, then decide what
 the stream is allowed to hand you.
 
+## Watermarks, and the two off-by-ones nobody warns you about
+
+Daily activity counts (`src/pipeline/aggregates.py`) are the first thing here
+whose streaming answer is *allowed* to differ from its batch answer. R3 counts
+transactions per account per **event-time** day. Batch runs after everything has
+landed, so its counts are final by construction. A stream has to decide when a
+day is finished, and that decision is the watermark.
+
+### 1. The watermark is measured from the newest event, not from the day
+
+Spark's watermark is `max event time seen so far - delay`. Not "the day boundary
+minus delay". While a file for day `D+k` is being read, the newest event time is
+near the *end* of `D+k`, so a row from the start of day `D` is judged against a
+watermark roughly `k` days back from there.
+
+Retaining rows up to `k` days late therefore needs a delay of about `k + 1`.
+Measured here: with a 4-day watermark, rows up to 3 days late are all kept and
+rows 4+ days late are all dropped. Size it straight off a lateness histogram —
+p99 is 3 days, so pick 3 — and you quietly lose the rows you thought you had
+budgeted for. It surfaces as a recall dip, never as an error.
+
+### 2. A stream that stops does not flush
+
+This one broke the tests that were written to catch it, which is the best
+possible outcome. The first version asserted the streaming counts equalled the
+batch counts on a dataset with **no lateness at all**. It failed: 8 days in
+batch, 3 in the stream.
+
+Nothing was lost. Append mode holds a window until the watermark passes its
+*end*, and the watermark only advances when new data arrives. A query that stops
+has no more data, so the most recent `watermark_days + 1` days stay open —
+forever.
+
+```
+input:   01-01 .. 01-08          watermark 4 days
+batch:   01-01 .. 01-08          every day
+stream:  01-01 .. 01-03          01-04..01-08 still open
+```
+
+In a live feed that is latency: tomorrow's rows close today's window. In a
+scheduled `availableNow` run it is a permanent tail. **The stream is not
+"done" when it terminates — it is pending.**
+
+That is the mechanism that forces the hybrid, rather than a preference for one:
+
+| | scope | completeness |
+|---|---|---|
+| streaming daily counts | closed windows only | current, minus an open tail |
+| nightly batch counts | everything | complete by definition |
+
+The nightly pass is not scaffolding to delete once streaming works. It is the
+half that has every row, including the ones the watermark let go and the ones
+still sitting in state.
+
+### Choosing append over update
+
+Append publishes a window exactly once, after the watermark closes it, so a
+count is only ever published when final. `update` publishes running totals and
+revises them — cheaper, earlier, and it produces alerts that get retracted.
+For suspicious-activity reporting a retracted alert is worse than a late one, so
+append wins and the open tail is the price.
+
 ### Watching both stages
 
 `make stream` now runs the whole chain:

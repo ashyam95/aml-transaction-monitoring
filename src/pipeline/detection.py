@@ -143,9 +143,16 @@ def rule_layering(silver: DataFrame, params: dict, threshold: float) -> DataFram
     )
 
 
-def rule_velocity(silver: DataFrame, params: dict, threshold: float) -> DataFrame:
-    """R3: daily transaction count far above the account's trailing baseline."""
-    activity = (
+def account_activity(silver: DataFrame) -> DataFrame:
+    """One row per account *touched* by a transaction, sender and recipient both.
+
+    A transfer is activity on two accounts, so the frame is unioned with itself
+    rather than keyed on one side. Split out from `rule_velocity` because the
+    streaming path has to produce byte-identical input — if the two ever
+    computed "activity" differently, comparing their alerts would be measuring
+    the divergence rather than the watermark.
+    """
+    return (
         silver.where(F.col("orig_account").isNotNull())
         .select(F.col("orig_account").alias("account"), "event_ts")
         .unionByName(
@@ -153,13 +160,32 @@ def rule_velocity(silver: DataFrame, params: dict, threshold: float) -> DataFram
                 F.col("dest_account").alias("account"), "event_ts"
             )
         )
+    )
+
+
+def daily_activity(silver: DataFrame) -> DataFrame:
+    """Per account per **event-time** day: how many transactions, and when.
+
+    `day` comes from `event_ts` — when it happened, not when it arrived. Batch
+    never had to care, because by the time it runs everything has landed. A
+    stream cannot look ahead, which is the entire reason watermarks exist and
+    the reason this aggregate is worth materialising separately.
+    """
+    return (
+        account_activity(silver)
         .withColumn("day", F.to_date("event_ts"))
+        .groupBy("account", "day")
+        .agg(
+            F.count("*").alias("daily_count"),
+            F.min("event_ts").alias("first_ts"),
+            F.max("event_ts").alias("last_ts"),
+        )
     )
-    daily = activity.groupBy("account", "day").agg(
-        F.count("*").alias("daily_count"),
-        F.min("event_ts").alias("first_ts"),
-        F.max("event_ts").alias("last_ts"),
-    )
+
+
+def rule_velocity(silver: DataFrame, params: dict, threshold: float) -> DataFrame:
+    """R3: daily transaction count far above the account's trailing baseline."""
+    daily = daily_activity(silver)
     trailing = (
         Window.partitionBy("account")
         .orderBy(F.datediff("day", F.lit("1970-01-01")))
